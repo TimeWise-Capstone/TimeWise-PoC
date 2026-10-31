@@ -1,0 +1,64 @@
+@startuml
+title Software System Architecture (PROPOSED class diagram reference)
+left to right direction
+skinparam packageStyle rectangle
+skinparam monochrome true
+hide empty members
+
+package "UI Layer" {
+  class TimeWiseReactApp <<boundary>>
+  class AcademicIntakePage <<boundary>>
+  class StudyPlanPage <<boundary>>
+  class AnalyticsPage <<boundary>>
+  class ResourceRequestPage <<boundary>>
+}
+package "Application Logic Layer" {
+  class FastAPIRouter <<controller>>
+  class IntakeService <<service>>
+  class PlanningService <<service>>
+  class AnalyticsService <<service>>
+  class RecommendationService <<service>>
+  interface IAcademicRepository
+  interface IPlanRepository
+  interface IResourceCatalogue
+}
+package "Domain Layer" {
+  class AcademicConfirmationPolicy <<domain>>
+  class DeterministicPriorityEngine <<domain>>
+  class StudyBlockAllocator <<domain>>
+  class ResourceRankingPolicy <<domain>>
+}
+package "Infrastructure Layer" {
+  class SqlAcademicRepository <<adapter>>
+  class SqlPlanRepository <<adapter>>
+  class CuratedResourceCatalogue <<adapter>>
+  class PostgreSQL <<database>>
+}
+
+TimeWiseReactApp --> AcademicIntakePage
+TimeWiseReactApp --> StudyPlanPage
+TimeWiseReactApp --> AnalyticsPage
+TimeWiseReactApp --> ResourceRequestPage
+TimeWiseReactApp ..> FastAPIRouter : HTTPS / JSON
+FastAPIRouter --> IntakeService
+FastAPIRouter --> PlanningService
+FastAPIRouter --> AnalyticsService
+FastAPIRouter --> RecommendationService
+
+IntakeService ..> AcademicConfirmationPolicy
+IntakeService ..> IAcademicRepository
+PlanningService ..> DeterministicPriorityEngine
+PlanningService ..> StudyBlockAllocator
+PlanningService ..> IAcademicRepository : confirmed-only
+PlanningService ..> IPlanRepository
+AnalyticsService ..> IAcademicRepository
+AnalyticsService ..> IPlanRepository
+RecommendationService ..> IResourceCatalogue
+RecommendationService ..> ResourceRankingPolicy
+
+SqlAcademicRepository ..|> IAcademicRepository
+SqlPlanRepository ..|> IPlanRepository
+CuratedResourceCatalogue ..|> IResourceCatalogue
+SqlAcademicRepository --> PostgreSQL
+SqlPlanRepository --> PostgreSQL
+@enduml

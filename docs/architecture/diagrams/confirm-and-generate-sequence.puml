@@ -1,0 +1,35 @@
+@startuml
+title Draft sequence: Confirm academic data and generate plan (future functionality)
+actor Student
+participant "React UI" as UI
+participant "FastAPI router" as Router
+participant "FA1 IntakeService" as Intake
+participant "AcademicRepository" as Repo
+participant "FA2 PlanningService" as Plan
+participant "PriorityEngine" as Engine
+database "PostgreSQL" as DB
+
+Student -> UI: Review assessment and confirm
+UI -> Router: POST /assessments/{id}/confirm
+Router -> Intake: confirmAssessment(currentUser, id)
+Intake -> Repo: findOwnedAssessment(userId, id)
+Repo -> DB: SELECT scoped by userId
+DB --> Repo: assessment
+Repo --> Intake: assessment
+Intake -> Repo: save confirmed state
+Repo -> DB: UPDATE + COMMIT
+Intake --> Router: confirmed assessment
+Router --> UI: 200 confirmation
+Student -> UI: Generate study plan
+UI -> Router: POST /plans/generate
+Router -> Plan: generatePlan(currentUser, inputs)
+Plan -> Repo: listConfirmedAssessments(userId)
+Repo -> DB: SELECT confirmed and owned records
+DB --> Repo: assessments
+Repo --> Plan: confirmed assessments
+Plan -> Engine: rank confirmed assessments
+Engine --> Plan: ranked tasks + explanations
+Plan --> Router: proposed study plan + capacity warnings
+Router --> UI: 200 proposed plan
+UI --> Student: Show plan, explanations, warnings
+@enduml
