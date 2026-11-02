@@ -1,5 +1,5 @@
 
-"""Application orchestration for the TimeWise planning demo."""
+"""Translate planning API contracts to and from domain models."""
 
 from datetime import timedelta
 
@@ -12,12 +12,12 @@ from app.api.v1.planning_schemas import (
     StudyBlockResponse,
     TaskAllocationResponse,
 )
-from app.application.planning.prioritize_tasks import prioritize_tasks
+from app.application.planning.planning_workflow import (
+    run_planning_workflow,
+)
 from app.domain.planning.academic_task import AcademicTask
 from app.domain.planning.availability import AvailabilityWindow
-from app.domain.planning.capacity import calculate_study_capacity
 from app.domain.planning.commitment import Commitment
-from app.domain.planning.study_allocator import allocate_study_blocks
 from app.domain.planning.time_interval import TimeInterval
 
 
@@ -34,7 +34,7 @@ def _domain_interval(interval: IntervalSchema) -> TimeInterval:
 def generate_planning_response(
     request: PlanningRequest,
 ) -> PlanningResponse:
-    """Run the existing M2-M4 pipeline on validated demo inputs."""
+    """Convert a validated demo request into a planning response."""
 
     if not isinstance(request, PlanningRequest):
         raise TypeError("Expected a validated PlanningRequest")
@@ -74,24 +74,13 @@ def generate_planning_response(
         for item in request.commitments
     )
 
-    capacity = calculate_study_capacity(
-        student_id=request.student_id,
-        availability=availability,
-        commitments=commitments,
-    )
-
-    ranked_tasks = prioritize_tasks(
-        tasks,
-        capacity=capacity,
-        evaluated_at=request.evaluated_at,
-    )
-
-    result = allocate_study_blocks(
-        ranked_tasks,
+    workflow = run_planning_workflow(
         student_id=request.student_id,
         plan_id=request.plan_id,
-        capacity=capacity,
         evaluated_at=request.evaluated_at,
+        tasks=tasks,
+        availability=availability,
+        commitments=commitments,
         max_block_minutes=request.max_block_minutes,
     )
 
@@ -116,7 +105,7 @@ def generate_planning_response(
                 for contribution in item.explanation.contributions
             ),
         )
-        for item in ranked_tasks
+        for item in workflow.ranked_tasks
     )
 
     blocks = tuple(
@@ -129,7 +118,7 @@ def generate_planning_response(
             ),
             duration_minutes=block.duration // MINUTE,
         )
-        for block in result.plan.blocks
+        for block in workflow.allocation.plan.blocks
     )
 
     allocations = tuple(
@@ -138,12 +127,12 @@ def generate_planning_response(
             allocated_minutes=item.allocated_minutes,
             unallocated_minutes=item.unallocated_minutes,
         )
-        for item in result.task_allocations
+        for item in workflow.allocation.task_allocations
     )
 
     return PlanningResponse(
-        student_id=result.plan.student_id,
-        plan_id=result.plan.id,
+        student_id=workflow.allocation.plan.student_id,
+        plan_id=workflow.allocation.plan.id,
         evaluated_at=request.evaluated_at,
         priorities=priorities,
         blocks=blocks,

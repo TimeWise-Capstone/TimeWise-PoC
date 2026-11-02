@@ -8,7 +8,7 @@ from app.api.v1.planning_schemas import (
     PlanningRequest,
     PlanningResponse,
 )
-from app.application.planning.planning_service import (
+from app.api.v1.planning_adapter import (
     generate_planning_response,
 )
 
