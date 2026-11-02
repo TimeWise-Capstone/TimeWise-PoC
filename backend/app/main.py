@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 
 from app.api.v1.router import api_router
-
+from app.api.v1.planning_demo import router as planning_demo_router
 
 def create_app() -> FastAPI:
     application = FastAPI(
@@ -9,7 +9,7 @@ def create_app() -> FastAPI:
         version="0.1.0",
         description="Backend API for the TimeWise Architectural Release PoC.",
     )
-
+    application.include_router(planning_demo_router)
     application.include_router(api_router)
 
     return application
