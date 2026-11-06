@@ -1,0 +1,244 @@
+/*
+ * TimeWise — Responsive Digital Paper Application Shell
+ * M6.1B
+ *
+ * Imported after the original stylesheet so we can
+ * reconstruct the shell without rewriting page styles.
+ */
+
+/* Application layout */
+
+.app {
+  max-width: 1600px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-rows: 72px minmax(0, 1fr);
+  border-color: var(--tw-line);
+  background: var(--tw-paper);
+}
+
+/* Header */
+
+.topbar {
+  grid-column: 1 / -1;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--tw-line);
+  background: var(--tw-paper);
+  gap: 16px;
+}
+
+.brand {
+  gap: 12px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+
+.clock {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border-color: var(--tw-ink);
+}
+
+.clock::before {
+  left: 13px;
+  top: 5px;
+  background: var(--tw-ink);
+}
+
+.clock::after {
+  left: 13px;
+  top: 14px;
+  background: var(--tw-ink);
+}
+
+.topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.profile {
+  background: var(--tw-paper-subtle);
+  border: 1px solid var(--tw-line);
+  border-radius: var(--tw-radius-sm);
+  color: var(--tw-ink-muted);
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+/* Navigation */
+
+.sidebar {
+  grid-column: 1;
+  grid-row: 2;
+  min-width: 0;
+  border-right: 1px solid var(--tw-line);
+  padding: 24px 14px 20px;
+  background: var(--tw-paper-subtle);
+}
+
+.nav-title {
+  margin: 4px 14px 14px;
+  color: var(--tw-ink-muted);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+}
+
+.nav {
+  display: grid;
+  gap: 4px;
+}
+
+.nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 11px 14px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--tw-radius-sm);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  transition: background-color 150ms ease;
+}
+
+.nav a:hover {
+  background: var(--tw-hover);
+  border-color: var(--tw-line);
+}
+
+.nav a.active {
+  background: var(--tw-selection);
+  border-color: var(--tw-line-strong);
+  color: var(--tw-ink);
+  font-weight: 650;
+}
+
+.sidebar-footer {
+  margin: auto 14px 0;
+  padding-top: 24px;
+  font-size: 12px;
+  color: var(--tw-ink-muted);
+}
+
+/* Main workspace */
+
+.content {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  padding: 32px 36px 48px;
+  background: var(--tw-paper);
+}
+
+/* Mobile menu button */
+
+.menu-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--tw-line);
+  border-radius: var(--tw-radius-sm);
+  background: var(--tw-paper);
+  color: var(--tw-ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.menu-toggle:hover {
+  background: var(--tw-hover);
+}
+
+/* Tablet */
+
+@media (max-width: 1000px) {
+  .app {
+    grid-template-columns: 188px minmax(0, 1fr);
+  }
+
+  .content {
+    padding: 24px;
+  }
+}
+
+/* Mobile */
+
+@media (max-width: 700px) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 72px auto minmax(0, 1fr);
+    border: 0;
+  }
+
+  .topbar {
+    grid-column: 1;
+    padding: 0 16px;
+  }
+
+  .brand {
+    font-size: 20px;
+  }
+
+  .profile {
+    display: none;
+  }
+
+  .menu-toggle {
+    display: inline-flex;
+  }
+
+  .sidebar {
+    display: none;
+    grid-column: 1;
+    grid-row: 2;
+    border-right: 0;
+    border-bottom: 1px solid var(--tw-line);
+    padding: 16px;
+  }
+
+  .sidebar.is-open {
+    display: flex;
+  }
+
+  .nav-title {
+    display: block;
+  }
+
+  .nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    overflow: visible;
+  }
+
+  .nav a {
+    margin: 0;
+    white-space: normal;
+  }
+
+  .sidebar-footer {
+    display: none;
+  }
+
+  .content {
+    grid-column: 1;
+    grid-row: 3;
+    padding: 22px 16px 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav a {
+    transition: none;
+  }
+}

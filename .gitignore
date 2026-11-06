@@ -45,3 +45,7 @@ Thumbs.db
 # Generated source-dump outputs
 full_src_dump_*.txt
 full_src_dump_*.manifest.json
+# Playwright test artifacts
+**/playwright-report/
+**/test-results/
+**/blob-report/
