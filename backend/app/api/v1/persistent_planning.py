@@ -1,0 +1,130 @@
+
+"""Authenticated persistent planning endpoints for TimeWise."""
+
+from collections.abc import Iterator
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app.api.v1.auth import get_current_student_id
+from app.api.v1.persistent_planning_adapter import (
+    study_plan_to_response,
+)
+from app.api.v1.persistent_planning_schemas import (
+    GeneratePersistentPlanRequest,
+    PersistedStudyPlanResponse,
+)
+from app.application.planning.persistent_planning import (
+    PersistentPlanningService,
+)
+from app.infrastructure.database import create_database_engine
+from app.infrastructure.models.student import StudentRecord
+from app.infrastructure.models.study_plan import StudyPlanRecord
+from app.infrastructure.repositories.scheduling_inputs_repository import (
+    SqlAlchemySchedulingInputsRepository,
+)
+from app.infrastructure.repositories.study_plan_repository import (
+    SqlAlchemyStudyPlanRepository,
+)
+
+
+router = APIRouter(
+    prefix="/api/v1/planning",
+    tags=["Persistent Planning"],
+)
+
+
+def get_db_session() -> Iterator[Session]:
+    """Provide a request-scoped database session."""
+
+    try:
+        engine = create_database_engine()
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database is not configured.",
+        ) from exc
+
+    try:
+        with Session(engine) as session:
+            yield session
+    finally:
+        engine.dispose()
+
+
+@router.put(
+    "/plans/{plan_id}",
+    response_model=PersistedStudyPlanResponse,
+)
+def generate_persistent_plan(
+    plan_id: UUID,
+    request: GeneratePersistentPlanRequest,
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> PersistedStudyPlanResponse:
+    """Generate or regenerate a plan using saved student data."""
+
+    with session.begin():
+        # The authenticated identity must exist in PostgreSQL.
+        if session.get(StudentRecord, student_id) is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Student record not found.",
+            )
+
+        # Do not allow access to another student's plan ID.
+        existing = session.get(StudyPlanRecord, plan_id)
+
+        if existing is not None and existing.student_id != student_id:
+            raise HTTPException(
+                status_code=404,
+                detail="Study plan not found.",
+            )
+
+        service = PersistentPlanningService(
+            SqlAlchemySchedulingInputsRepository(session),
+            SqlAlchemyStudyPlanRepository(session),
+        )
+
+        result = service.generate_for_student(
+            student_id=student_id,
+            plan_id=plan_id,
+            evaluated_at=request.evaluated_at,
+            max_block_minutes=request.max_block_minutes,
+        )
+
+        response = study_plan_to_response(
+            result.allocation.plan
+        )
+
+    # The transaction has committed before returning.
+    return response
+
+
+@router.get(
+    "/plans/{plan_id}",
+    response_model=PersistedStudyPlanResponse,
+)
+def get_persistent_plan(
+    plan_id: UUID,
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> PersistedStudyPlanResponse:
+    """Retrieve a saved study plan belonging to the student."""
+
+    repository = SqlAlchemyStudyPlanRepository(session)
+
+    plan = repository.get_for_student(
+        student_id,
+        plan_id,
+    )
+
+    if plan is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Study plan not found.",
+        )
+
+    return study_plan_to_response(plan)
