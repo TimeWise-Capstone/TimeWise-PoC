@@ -50,3 +50,85 @@ export function generateDemoStudyPlan(request) {
     body: JSON.stringify(request),
   });
 }
+
+
+/**
+ * M8 — Persistent academic planning API.
+ *
+ * Authentication is configured separately for the local
+ * development environment. Do not embed a bearer token here.
+ */
+
+function putJson(path, payload) {
+  return requestJson(path, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+// Persistent academic courses
+
+export function listCourses() {
+  return requestJson("/courses");
+}
+
+export function saveCourse(courseId, course) {
+  return putJson(`/courses/${encodeURIComponent(courseId)}`, course);
+}
+
+// Persistent academic tasks
+
+export function listAcademicTasks() {
+  return requestJson("/scheduling-inputs/tasks");
+}
+
+export function saveAcademicTask(taskId, task) {
+  return putJson(
+    `/scheduling-inputs/tasks/${encodeURIComponent(taskId)}`,
+    task,
+  );
+}
+
+// Persistent study availability
+
+export function listStudyAvailability() {
+  return requestJson("/scheduling-inputs/availability");
+}
+
+export function saveStudyAvailability(windowId, availability) {
+  return putJson(
+    `/scheduling-inputs/availability/${encodeURIComponent(windowId)}`,
+    availability,
+  );
+}
+
+// Persistent student commitments
+
+export function listStudentCommitments() {
+  return requestJson("/scheduling-inputs/commitments");
+}
+
+export function saveStudentCommitment(commitmentId, commitment) {
+  return putJson(
+    `/scheduling-inputs/commitments/${encodeURIComponent(commitmentId)}`,
+    commitment,
+  );
+}
+
+// Persistent study plans
+
+export function generatePersistentStudyPlan(planId, request) {
+  return putJson(
+    `/planning/plans/${encodeURIComponent(planId)}`,
+    request,
+  );
+}
+
+export function getPersistentStudyPlan(planId) {
+  return requestJson(
+    `/planning/plans/${encodeURIComponent(planId)}`,
+  );
+}

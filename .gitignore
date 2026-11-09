@@ -49,3 +49,28 @@ full_src_dump_*.manifest.json
 **/playwright-report/
 **/test-results/
 **/blob-report/
+
+# Additional local environment naming conventions
+*.env
+*.env.*
+!*.env.example
+!*.env.sample
+!*.env.template
+.envrc
+
+# Developer-specific Docker Compose overrides
+# Keep compose.yaml and Dockerfiles tracked.
+compose.override.yml
+compose.override.yaml
+docker-compose.override.yml
+docker-compose.override.yaml
+compose.local.yml
+compose.local.yaml
+docker-compose.local.yml
+docker-compose.local.yaml
+
+# Local PostgreSQL bind-mount directories
+# The shared development configuration uses a Docker named volume.
+**/pgdata/
+**/postgres-data/
+**/postgres_data/

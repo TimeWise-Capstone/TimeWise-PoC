@@ -58,3 +58,206 @@ One deployable FastAPI backend containing FA1–FA4 feature modules, one React/V
 - M0: UI imported with unchanged source/assets; documentation identifies correct logical layer responsibilities.
 - M1–M5: code review verifies controllers are thin, domain rules pure, data persisted and user scoped, FA APIs connected.
 - M6: demonstrate real end-to-end scenario and diagram-to-code consistency.
+
+---
+
+## Implementation update — November 8, 2026
+
+**Reference:** `e5f661a` on `feature/m7-persistent-academic-data`
+
+**Review status:** Implementation evidence recorded. The original
+architecture decision remains subject to team and Visual Paradigm
+review; this update does not change its approval status.
+
+### 1. Architecture realization
+
+The implemented backend follows the proposed layered modular
+monolith, with the following actual code locations:
+
+| Logical layer                          | Implemented location                                    |
+| -------------------------------------- | ------------------------------------------------------- |
+| UI                                     | `frontend/src/`                                         |
+| Application Logic — API                | `backend/app/api/v1/`                                   |
+| Application Logic — services and ports | `backend/app/application/`                              |
+| Domain                                 | `backend/app/domain/`                                   |
+| Infrastructure                         | `backend/app/infrastructure/` and `backend/migrations/` |
+
+The originally proposed `backend/app/modules/*/service.py`
+structure was not adopted.
+
+Application services are organized under
+`backend/app/application/`, while domain concepts and
+infrastructure adapters remain in their respective layers.
+
+The API is an internal boundary of Application Logic, not
+an additional top-level UML layer.
+
+FA1–FA4 remain logical functional areas sharing a common
+backend application. They are not independent microservices.
+
+### 2. Implemented functional capabilities
+
+**FA1 — Academic Intake**
+
+The backend now includes academic course and assessment
+domain concepts, student-scoped course persistence, and
+assessment-confirmation application logic.
+
+Authenticated course endpoints are implemented.
+
+The full document-upload, PDF-extraction, confirmation and
+persistent React intake workflow remains incomplete.
+
+**FA2 — Scheduling and Recovery**
+
+The deterministic scheduling workflow is implemented with:
+
+- Academic task prioritization.
+- Deadline, weight, remaining-effort, difficulty and
+  capacity-pressure contributions.
+- Student availability and confirmed commitments.
+- Study-capacity calculation.
+- Nonoverlapping study-block allocation.
+- Persistent scheduling inputs.
+- Study-plan generation, regeneration and retrieval.
+
+The planning application services use repository abstractions;
+the domain scheduling logic does not depend on HTTP transport
+or SQLAlchemy.
+
+**FA3 — Student Experience and Analytics**
+
+React dashboard and analytics interfaces exist.
+
+Complete integration with persistent student-scoped analytics
+data remains pending.
+
+**FA4 — Personalization and Recommendations**
+
+The React resource-request interface exists.
+
+An integrated embeddings-backed recommendation service,
+persistent feedback and production personalization pipeline
+are not established by the current implementation.
+
+### 3. Persistence and student ownership
+
+PostgreSQL persistence is implemented through SQLAlchemy
+repositories and Alembic migrations.
+
+The current database model includes students, courses,
+assessments, academic tasks, availability windows,
+commitments, study plans and study blocks.
+
+Authenticated persistence endpoints enforce student
+ownership using the configured development student identity.
+
+This does not constitute production authentication.
+
+### 4. Planning API distinction
+
+TimeWise currently exposes two different planning workflows.
+
+The demonstration endpoint:
+
+`POST /api/v1/demo/planning/generate`
+
+accepts supplied inputs and returns priority explanations,
+allocations and study blocks without persisting the plan.
+
+The persistent planning endpoints:
+
+`PUT /api/v1/planning/plans/{plan_id}`
+
+`GET /api/v1/planning/plans/{plan_id}`
+
+operate on stored student-owned data and provide persistent
+study-plan generation and retrieval.
+
+The current persistent HTTP response contains the plan ID,
+study blocks and total scheduled minutes. Full explanation
+and allocation fields are not yet exposed through that
+response.
+
+The React integration of these persistent endpoints remains
+in progress.
+
+### 5. Local deployment realization
+
+The current development topology is:
+
+1. React/Vite running locally on port 5173.
+2. A development proxy forwarding API requests to FastAPI.
+3. FastAPI running locally on port 8000.
+4. PostgreSQL 18 running through Docker on port 5432.
+5. A persistent Docker named volume storing database data.
+
+A Docker Compose configuration for PostgreSQL has been
+prepared and validated.
+
+Application Dockerfiles have not yet been introduced.
+FastAPI and React currently run as host processes.
+
+The existing PostgreSQL development container was verified as
+running. On November 8, 2026, FastAPI and Vite were started
+against that database. The authenticated Vite proxy returned
+HTTP 200 and valid JSON from the persistent course API.
+A direct unauthenticated API request returned HTTP 401.
+Fresh-clone Compose-managed installation remains unverified.
+
+No public AWS deployment has been verified.
+
+### 6. Security limitation
+
+Development authentication requires an explicit local-demo
+configuration and a sufficiently long bearer token.
+
+The Vite development proxy can attach that token server-side
+for localhost requests without embedding it in React.
+
+This arrangement is suitable only for a trusted local
+development environment.
+
+Production identity-provider authentication, public access
+controls and operational hardening remain future work.
+
+### 7. Verification evidence
+
+As of November 8, 2026, reported development results include:
+
+- Backend standard test suite: 279 passed, 12 skipped.
+- PostgreSQL scheduling HTTP integration test: passed.
+- React production build: passed.
+- M8 frontend API-client syntax and exports: verified.
+- Vite development proxy syntax: verified.
+- PostgreSQL Docker Compose configuration: validated.
+- Authenticated Vite proxy HTTP smoke test: passed (HTTP 200).
+- Direct unauthenticated API request: rejected (HTTP 401).
+- React-page persistence integration: pending.
+- Fresh-clone setup on teammates' computers: pending.
+
+These results demonstrate implementation progress but do
+not establish formal acceptance of the Architectural Release.
+
+### 8. Remaining architecture review
+
+Before the architecture can be considered formally approved,
+the team must:
+
+- Reconcile the Software System Architecture diagram with
+  the four logical layers and actual dependencies.
+- Review subsystem structural overviews for FA1–FA4.
+- Align detailed design collaborations and sequence diagrams
+  with the implemented application and domain operations.
+- Verify the Deployment Model against the actual runtime.
+- Distinguish implemented components from planned services.
+- Complete team review, Visual Paradigm VPository updates
+  and relevant Jira documentation.
+
+See `model-traceability.md` for the current implementation
+mapping and outstanding integration items.
+
+**Decision history:** The original October 31 proposal,
+alternatives and verification criteria are preserved above.
+This implementation update records subsequent evidence
+without retroactively changing the original decision.

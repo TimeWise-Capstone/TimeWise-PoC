@@ -1,77 +1,456 @@
-# TimeWise — Integrated Proof of Concept
+# TimeWise — Academic Planning & Workload Management
 
-**Sheridan College · INFO 49635 · Architectural Release**
+**Sheridan College | INFO 49635 — Computer Science Capstone**
+**Architectural Release | Fall 2026**
 
-This repository is the **development foundation** for the integrated TimeWise PoC. It is intended to evolve into the final TimeWise application, not a disposable demo.
+TimeWise is a cloud-oriented academic workload and time-management
+application designed for post-secondary students.
 
-## Current status
+It helps students organize courses, academic tasks, deadlines,
+grade weights, estimated effort, study availability, and existing
+commitments.
 
-**M0 — Architecture + frontend preservation (starter snapshot).** The source is copied from the Inception React/Vite PSPI archive. Frontend pages presently use **mock/static data**, and the backend and database **have not yet been implemented**. Do not describe the system as a working end-to-end application until later milestones are tested.
+Its deterministic scheduling engine uses this information to
+prioritize academic work and allocate feasible study blocks.
+The longer-term product direction includes academic-document
+intake, explainable recommendations, progress analytics, and
+adaptive scheduling.
 
-The GitHub repository may have changed since this packaged snapshot; compare the contents against the current `PSPI` branch before merging.
+This repository contains the integrated TimeWise Proof of
+Concept (PoC), including the React frontend, FastAPI backend,
+database migrations, automated tests, and local development
+infrastructure.
 
-## Functional areas
+## 1. Project Status
 
-| Area | Champion | Architectural responsibility |
-| --- | --- | --- |
-| FA1 | Marcel | Courses, assessments, confirmation, availability |
-| FA2 | Nawaf | Deterministic priorities, study plans, explanations, recovery |
-| FA3 | Rowan | Student dashboard, workload visualization, analytics |
-| FA4 | Zain | Contextual learning resources and personalization |
+**Last reviewed: November 8, 2026**
 
-## Planned architecture (pending team + Visual Paradigm review)
+TimeWise has progressed beyond its original frontend-only
+Inception prototype.
 
-**Modular monolith** with four *logical* layers:
+The current backend implements:
 
-1. **UI:** React 18/Vite 5, preserving the existing digital-paper visual design.
-2. **Application Logic:** FastAPI routers + request validation + authorization + FA1–FA4 orchestration.
-3. **Domain:** Framework-independent academic validation rules, prioritization, schedule feasibility, recommendation-ranking policy.
-4. **Infrastructure:** Repositories/SQLAlchemy, PostgreSQL, integrations and configuration.
+- Authenticated, student-scoped course persistence
+- Persistent academic tasks and scheduling inputs
+- Student availability and commitments
+- Deterministic academic priority calculation
+- Study-capacity calculation and feasible block allocation
+- Persistent study-plan generation and regeneration
+- PostgreSQL-backed study-plan retrieval
+- Student ownership checks
+- Automated domain, API, and database integration tests
 
-**Important:** The API transport/controller is a *boundary within Application Logic*, not a separate top-level logical layer in our Visual Paradigm model. The domain should depend on abstractions, not FastAPI or SQLAlchemy.
+These capabilities have been verified through backend tests,
+including a real PostgreSQL HTTP integration workflow.
 
-See [Architecture decision record](docs/architecture/ADR-001-layered-modular-monolith.md) and [Model traceability](docs/architecture/model-traceability.md).
+**Frontend integration remains in progress.**
 
-## Local frontend (the only runnable application at M0)
+The React application retains the original Digital Paper
+interface. Its demonstration study-plan workflow is functional,
+but the newer persistent API operations are not yet fully
+connected to the student-facing pages.
 
-```powershell
-cd frontend
-npm ci
-npm run dev
+The repository should therefore be described as an
+**integrated PoC under active development**, not a
+production-ready or fully integrated student application.
+
+### Milestone progress
+
+| Milestone                                                | Status                             |
+| -------------------------------------------------------- | ---------------------------------- |
+| M0 — Frontend preservation and architecture foundation   | Implemented                        |
+| M1 — FastAPI backend foundation                          | Implemented                        |
+| M2–M4 — Deterministic scheduling and API foundations     | Implemented at PoC scope           |
+| M6 — Frontend/backend demonstration planning integration | Implemented                        |
+| M7 — PostgreSQL persistence and authenticated APIs       | Implemented and integration-tested |
+| M8 — React persistent planning integration               | In progress                        |
+| Local development setup and documentation                | In progress                        |
+| Production authentication and public cloud deployment    | Not implemented                    |
+
+The milestone descriptions above refer to repository
+development work, not formal approval of any graded
+Architectural Release deliverable.
+
+## 2. Functional Areas
+
+TimeWise is organized around four functional areas.
+
+| Area                                    | Champion | Responsibilities                                                                         |
+| --------------------------------------- | -------- | ---------------------------------------------------------------------------------------- |
+| FA1 — Academic Intake                   | Marcel   | Courses, assessments, academic information intake, validation and confirmation           |
+| FA2 — Scheduling & Recovery             | Nawaf    | Deterministic prioritization, study capacity, block allocation and adaptive regeneration |
+| FA3 — Student Experience & Analytics    | Rowan    | Student dashboard, workload visualization, progress and analytics                        |
+| FA4 — Personalization & Recommendations | Zain     | Learning-resource recommendations, feedback and personalization                          |
+
+The functional areas share application infrastructure and
+a common student data model.
+
+Features described in the team's requirements and design
+models are not necessarily fully implemented in the PoC.
+Consult the implementation status and limitations below.
+
+## 3. Technology Stack
+
+| Component             | Technology                                                  |
+| --------------------- | ----------------------------------------------------------- |
+| Frontend              | React 18, Vite 5, React Router                              |
+| Backend               | Python, FastAPI, Pydantic                                   |
+| Application services  | Python application-layer modules                            |
+| Domain                | Framework-independent Python scheduling and academic models |
+| Persistence           | PostgreSQL 18, SQLAlchemy 2                                 |
+| Database migrations   | Alembic                                                     |
+| Local infrastructure  | Docker and Docker Compose                                   |
+| Backend testing       | Pytest and FastAPI TestClient                               |
+| Frontend testing      | Playwright                                                  |
+| Architecture modeling | Visual Paradigm and supporting PlantUML references          |
+
+The current development configuration runs React and
+FastAPI on the host computer, with PostgreSQL in Docker.
+
+A custom application Dockerfile is not required for this
+local configuration. Containerizing the application services
+remains a possible later deployment step.
+
+## 4. Architecture
+
+TimeWise follows a layered, modular-monolith approach.
+
+The current code is organized around these boundaries:
+
+1. **User interface:** React pages and API client.
+2. **API boundary:** FastAPI routers, validation contracts and
+   development authentication.
+3. **Application services:** Planning orchestration and
+   persistence-facing application workflows.
+4. **Domain:** Academic rules, priorities, availability,
+   commitments, study capacity and allocation.
+5. **Infrastructure:** SQLAlchemy repositories, PostgreSQL
+   models, sessions and Alembic migrations.
+
+These are implementation boundaries, not a claim that the
+formal Visual Paradigm architecture contains five UML layers.
+
+The formal architecture diagrams and their canonical layer
+organization are maintained separately in the team's shared
+Visual Paradigm model.
+
+The backend is a modular monolith, not four deployed
+microservices.
+
+### Important architecture references
+
+- [ADR-001 — Layered Modular Monolith](docs/architecture/ADR-001-layered-modular-monolith.md)
+- [ADR-002 — Digital Paper UI](docs/architecture/ADR-002-digital-paper-ui.md)
+- [Model-to-Code Traceability](docs/architecture/model-traceability.md)
+- [Priority Policy](docs/architecture/m3-priority-policy.md)
+- [Architecture Diagram Reference](docs/architecture/diagrams/software-system-architecture.puml)
+
+The PlantUML diagrams are supporting development references.
+They do not replace the team's graded Visual Paradigm models.
+
+Architectural decisions and diagrams must be reconciled with
+actual implementation and team review before being described
+as formally approved.
+
+## 5. Repository Structure
+
+```text
+TimeWise-PoC/
+|
+|-- backend/
+|   |-- app/
+|   |   |-- api/v1/           # HTTP endpoints and schemas
+|   |   |-- application/      # Application services and ports
+|   |   |-- domain/           # Academic and scheduling rules
+|   |   `-- infrastructure/   # SQLAlchemy models and repositories
+|   |-- migrations/          # Alembic migrations
+|   |-- tests/               # Backend automated tests
+|   `-- requirements.txt
+|
+|-- frontend/
+|   |-- src/
+|   |   |-- pages/           # Student-facing interface
+|   |   |-- components/      # Shared UI components
+|   |   `-- services/        # Frontend API client
+|   |-- e2e/                 # Playwright tests
+|   `-- package.json
+|
+|-- docs/
+|   |-- architecture/        # Architecture decisions and references
+|   |-- inception-reference/ # Historical prototype references
+|   `-- setup/               # Team installation and troubleshooting
+|
+|-- scripts/                 # Repository utilities
+|-- compose.yaml             # Local PostgreSQL service definition
+|-- .env.example             # Non-secret configuration template
+|-- .gitignore
+`-- README.md
 ```
 
-Open the URL printed by Vite. Verify Dashboard, Courses, Study Plan, Analytics, Resources, navigation, and responsive layout. The frontend is **not connected to an API** at M0.
+## 6. Getting Started
 
-Check a production build:
+### Prerequisites
+
+Install:
+
+- Git
+- Docker with Docker Compose
+- Python 3.12 or newer
+- Node.js 20 or newer, with npm
+
+The team's current development environment has successfully
+used Python 3.14.6. Other Python versions and operating
+systems require normal installation and test verification.
+
+### Complete setup instructions
+
+**Follow the [Local Development Guide](docs/setup/LOCAL_DEVELOPMENT.md).**
+
+That guide covers:
+
+1. Cloning the repository and installing dependencies.
+2. Creating the local environment configuration.
+3. Starting PostgreSQL 18 using Docker Compose.
+4. Applying Alembic database migrations.
+5. Provisioning a development student.
+6. Starting the FastAPI and React servers.
+7. Verifying authenticated API connectivity.
+8. Running backend and frontend tests.
+
+### Fresh-installation overview
+
+From the repository root, install the dependencies.
+
+Windows PowerShell:
 
 ```powershell
-npm run build
+python -m venv backend/.venv
+
+.\backend\.venv\Scripts\python.exe -m pip install `
+    -r backend/requirements.txt
+
+npm ci --prefix frontend
+
+Copy-Item .env.example .env
 ```
 
-Verify the imported file structure using Python (does not install npm dependencies):
+Configure `.env` according to the Local Development Guide
+before starting any services.
+
+For a fresh database installation only:
 
 ```powershell
-python scripts/check_m0_baseline.py
+docker volume create timewise-postgres-data
+docker compose up -d postgres
 ```
 
-## Development and merging
+If a PostgreSQL container is already running on port 5432,
+do not start a second database. Follow the existing-container
+procedure in the setup guide instead.
 
-- `main`: stable reviewed milestones; do not push directly.
-- `develop`: integrated work under review/test.
-- Short-lived branches from `develop`, with PRs targeting `develop` (example: `chore/m0-architecture-frontend-baseline`).
-- No cross-functional page changes without review by the responsible champion.
-- Do not commit `.env` secrets, caches, database dumps, `node_modules/`, or `dist/`.
+You must also apply migrations, provision the development
+student and load the required environment variables before
+using the persistent APIs.
 
-## Roadmap / Jira
+### Local development URLs
 
-- **M0:** Architectural decision baseline, unchanged frontend import, smoke checks (**this starter**).
-- **M1:** FastAPI health API, schema and authorization foundation (planned).
-- **M2:** FA1 real confirmed academic data + persistence, [TIM-177](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-177) (planned).
-- **M3:** FA2 deterministic priority API + integration, [TIM-176](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-176) (planned).
-- **M4:** FA3 live dashboard, [TIM-178](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-178) (planned).
-- **M5:** FA4 resource catalogue retrieval and feedback, [TIM-179](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-179) (planned).
-- **M6:** End-to-end tests, security verification, UML/design/deployment synchronization (planned).
+| Service                           | URL                                 |
+| --------------------------------- | ----------------------------------- |
+| React frontend                    | http://127.0.0.1:5173               |
+| FastAPI health                    | http://127.0.0.1:8000/api/v1/health |
+| FastAPI interactive documentation | http://127.0.0.1:8000/docs          |
+| PostgreSQL                        | 127.0.0.1:5432                      |
 
-Software Architecture model coordination: [TIM-37](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-37).
+These addresses apply only when the respective services
+are running.
 
-The historical Inception PSPI is preserved in the team's separate `PSPI` repository; the `docs/inception-reference/` folder includes the source archive's README and wireframe references for provenance, not formal Visual Paradigm model replacements.
+For setup errors, see the
+[Troubleshooting Guide](docs/setup/TROUBLESHOOTING.md).
+
+## 7. API Overview
+
+### Health and demonstration
+
+| Method | Endpoint                         | Purpose                                             |
+| ------ | -------------------------------- | --------------------------------------------------- |
+| GET    | `/api/v1/health`                 | API health status                                   |
+| POST   | `/api/v1/demo/planning/generate` | Explainable, nonpersistent scheduling demonstration |
+
+### Authenticated academic courses
+
+| Method | Endpoint                      | Purpose                         |
+| ------ | ----------------------------- | ------------------------------- |
+| GET    | `/api/v1/courses`             | List the student's courses      |
+| GET    | `/api/v1/courses/{course_id}` | Retrieve a student-owned course |
+| PUT    | `/api/v1/courses/{course_id}` | Create or update a course       |
+
+### Authenticated scheduling inputs
+
+| Method | Endpoint                                                | Purpose                                 |
+| ------ | ------------------------------------------------------- | --------------------------------------- |
+| GET    | `/api/v1/scheduling-inputs/tasks`                       | Retrieve academic tasks                 |
+| PUT    | `/api/v1/scheduling-inputs/tasks/{task_id}`             | Create or update an academic task       |
+| GET    | `/api/v1/scheduling-inputs/availability`                | Retrieve study availability             |
+| PUT    | `/api/v1/scheduling-inputs/availability/{window_id}`    | Create or update an availability window |
+| GET    | `/api/v1/scheduling-inputs/commitments`                 | Retrieve commitments                    |
+| PUT    | `/api/v1/scheduling-inputs/commitments/{commitment_id}` | Create or update a commitment           |
+
+### Authenticated study plans
+
+| Method | Endpoint                           | Purpose                                        |
+| ------ | ---------------------------------- | ---------------------------------------------- |
+| PUT    | `/api/v1/planning/plans/{plan_id}` | Generate or regenerate a persistent study plan |
+| GET    | `/api/v1/planning/plans/{plan_id}` | Retrieve the saved study plan                  |
+
+The demonstrated planning response and persistent planning
+response are intentionally different at this stage.
+
+The demonstration API returns priorities, explanations,
+allocations and study blocks.
+
+The persistent planning API returns the saved plan ID,
+study blocks and total scheduled minutes. The detailed
+priority explanations are not yet included in its
+persisted HTTP response.
+
+The persistent APIs require authenticated student identity.
+They do not trust a client-supplied student ID.
+
+## 8. Development Authentication
+
+TimeWise currently supports a development-only bearer-token
+mode for local testing.
+
+Required settings include:
+
+```text
+TIMEWISE_ENVIRONMENT=development
+TIMEWISE_AUTH_MODE=local-demo
+TIMEWISE_DEMO_STUDENT_ID=<local UUID>
+TIMEWISE_DEMO_TOKEN=<random secret>
+TIMEWISE_DATABASE_URL=<local PostgreSQL connection URL>
+```
+
+The local Vite development proxy can attach the bearer token
+when forwarding API calls to FastAPI.
+
+The token must remain outside React browser source code and
+must never be stored in a `VITE_` environment variable.
+
+This setup is intended only for development on the local
+computer. It is not production login, multiuser
+authentication or a public deployment security solution.
+
+## 9. Testing and Verification
+
+### Backend tests
+
+From the repository root on Windows:
+
+```powershell
+Push-Location backend
+
+.\.venv\Scripts\python.exe -m pytest -q
+
+Pop-Location
+```
+
+PostgreSQL-specific integration tests use the additional
+`TIMEWISE_PG_TESTS=1` setting and require a configured
+local PostgreSQL test environment.
+
+Do not run database integration tests against valuable data
+without reviewing their fixtures and cleanup.
+
+### Frontend production build
+
+```powershell
+npm --prefix frontend run build
+```
+
+### Latest reported development verification
+
+As of November 8, 2026:
+
+- Standard backend suite: 279 passed, 12 skipped.
+- PostgreSQL scheduling HTTP integration test: 1 passed.
+- React/Vite production build: passed.
+- Authenticated Vite proxy to FastAPI/PostgreSQL: passed (HTTP 200, valid JSON).
+- Direct unauthenticated course API request: rejected (HTTP 401).
+
+These are local development results, not a claim that
+continuous integration or all teammate operating systems
+have been verified.
+
+## 10. Current Limitations
+
+The following capabilities remain incomplete or require
+further integration:
+
+- Production authentication and authorization infrastructure.
+- Real PDF upload, extraction and confirmed assessment intake
+  through the current React interface.
+- Full React integration with the persistent scheduling APIs.
+- Persisted priority explanations and allocation details
+  through the persistent planning response.
+- Complete FA3 analytics backed by live student data.
+- Complete FA4 personalization and recommendation integration.
+- Public cloud deployment and operational verification.
+- Full user acceptance and deployment testing.
+
+The current PoC should not be represented as implementing
+every capability defined in the product requirements.
+
+## 11. Contribution and Branching Workflow
+
+The team uses the following repository workflow:
+
+- `main`: stable, reviewed integration baseline.
+- `develop`: shared development integration branch.
+- Feature branches: focused implementation work.
+- Pull requests target `develop` for review and testing.
+- Avoid direct feature development on `main`.
+- Coordinate cross-functional changes with the appropriate
+  FA champion.
+- Run relevant tests before committing.
+- Use descriptive commit messages and document important
+  architecture changes.
+
+Never commit environment credentials, access tokens,
+private student data, dependency directories, generated
+build artifacts or database dumps.
+
+## 12. Project Tracking and Documentation
+
+Architectural and development work is tracked in the team's
+Jira projects and shared Visual Paradigm VPository.
+
+Relevant tracking references:
+
+- [TIM-37 — Software Architecture](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-37)
+- [TIM-176 — Scheduling Integration](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-176)
+- [TIM-177 — Academic Intake Integration](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-177)
+- [TIM-178 — Student Experience Integration](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-178)
+- [TIM-179 — Recommendation Integration](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-179)
+
+These links are tracking references, not assertions that
+the linked work items have been completed.
+
+### Historical Inception materials
+
+The original frontend-focused Inception prototype is
+preserved separately in the team's PSPI repository.
+
+The [Inception Reference Directory](docs/inception-reference/)
+contains historical README and wireframe materials.
+
+Those references are preserved for provenance and design
+traceability. They do not replace the current implementation
+or the graded Visual Paradigm models.
+
+---
+
+**TimeWise — Architectural Release Proof of Concept**
+
+Designed and developed as a Sheridan College Computer
+Science Capstone project.
