@@ -4,6 +4,7 @@
 from datetime import datetime
 from uuid import UUID
 
+from app.application.planning.planning_snapshot import build_planning_snapshot
 from app.application.planning.planning_workflow import (
     PlanningWorkflowResult,
     run_planning_workflow,
@@ -61,6 +62,10 @@ class PersistentPlanningService:
         self._plan_repository.save_for_student(
             student_id,
             result.allocation.plan,
+            result_snapshot=build_planning_snapshot(
+                result,
+                evaluated_at=evaluated_at,
+            ),
         )
 
         # 4. Return priorities, allocations, and the saved plan.

@@ -7,7 +7,9 @@ from pydantic import AwareDatetime, Field
 
 from app.api.v1.planning_schemas import (
     ApiSchema,
+    RankedTaskResponse,
     StudyBlockResponse,
+    TaskAllocationResponse,
 )
 
 
@@ -31,3 +33,7 @@ class PersistedStudyPlanResponse(ApiSchema):
         ge=0,
         strict=True,
     )
+    evaluated_at: AwareDatetime | None = None
+    priorities: tuple[RankedTaskResponse, ...] = ()
+    allocations: tuple[TaskAllocationResponse, ...] = ()
+    explanation_available: bool = False

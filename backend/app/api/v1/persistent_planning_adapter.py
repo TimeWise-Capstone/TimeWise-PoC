@@ -18,11 +18,26 @@ MINUTE = timedelta(minutes=1)
 
 def study_plan_to_response(
     plan: StudyPlan,
+    *,
+    result_snapshot: dict | None = None,
 ) -> PersistedStudyPlanResponse:
-    """Serialize a student-owned study plan for the API."""
+    """Recover saved explanations without recalculating historical scores."""
 
     if not isinstance(plan, StudyPlan):
         raise TypeError("Expected a StudyPlan")
+
+    if result_snapshot is not None:
+        if (
+            not isinstance(result_snapshot, dict)
+            or type(result_snapshot.get("schema_version")) is not int
+            or result_snapshot["schema_version"] != 1
+        ):
+            raise ValueError("Unsupported study-plan snapshot version.")
+        if not all(
+            key in result_snapshot
+            for key in ("evaluated_at", "priorities", "allocations")
+        ):
+            raise ValueError("Stored study-plan snapshot is incomplete.")
 
     blocks = tuple(
         StudyBlockResponse(
@@ -43,4 +58,17 @@ def study_plan_to_response(
         total_scheduled_minutes=sum(
             block.duration_minutes for block in blocks
         ),
+        evaluated_at=(
+            None if result_snapshot is None
+            else result_snapshot["evaluated_at"]
+        ),
+        priorities=(
+            () if result_snapshot is None
+            else tuple(result_snapshot["priorities"])
+        ),
+        allocations=(
+            () if result_snapshot is None
+            else tuple(result_snapshot["allocations"])
+        ),
+        explanation_available=result_snapshot is not None,
     )

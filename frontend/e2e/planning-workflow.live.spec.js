@@ -1,5 +1,65 @@
 import { test, expect } from "@playwright/test";
 
+const COURSE_IDS = {
+  theory: "11111111-1111-4111-8111-111111111111",
+  cloud: "22222222-2222-4222-8222-222222222222",
+};
+
+test.beforeEach(async ({ page }) => {
+  const fixtures = new Map([
+    ["/api/v1/courses", [
+      {
+        id: COURSE_IDS.theory,
+        code: "INFO 47546",
+        name: "Theory of Computation",
+        term: "Fall 2026",
+      },
+      {
+        id: COURSE_IDS.cloud,
+        code: "INFO 49971",
+        name: "Cloud Economics",
+        term: "Fall 2026",
+      },
+    ]],
+    ["/api/v1/scheduling-inputs/tasks", []],
+    ["/api/v1/scheduling-inputs/availability", []],
+    ["/api/v1/scheduling-inputs/commitments", []],
+  ]);
+
+  await page.route("**/api/v1/**", (route) => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    const method = request.method();
+
+    if (method === "GET" && fixtures.has(pathname)) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(fixtures.get(pathname)),
+      });
+    }
+
+    if (method === "GET" && pathname === "/api/v1/planning/plans/latest") {
+      return route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Study plan not found." }),
+      });
+    }
+
+    // Allow only the stateless demonstration scheduler.
+    if (
+      method === "POST" &&
+      pathname === "/api/v1/demo/planning/generate"
+    ) {
+      return route.continue();
+    }
+
+    // Block unexpected API calls, including database writes.
+    return route.abort();
+  });
+});
+
 function futureLocalDate(daysAhead = 2) {
   const now = new Date();
   const date = new Date(
@@ -14,7 +74,7 @@ function futureLocalDate(daysAhead = 2) {
 }
 
 async function fillTask(entry, { course, title, date, weight }) {
-  await entry.getByRole("textbox", { name: "Course" }).fill(course);
+  await entry.getByRole("combobox", { name: "Course" }).selectOption(course);
   await entry.getByRole("textbox", { name: "Task title" }).fill(title);
   await entry.getByLabel("Deadline").fill(`${date}T15:00`);
   await entry.getByLabel("Grade weight (%)").fill(String(weight));
@@ -40,13 +100,13 @@ test("student gets a real, conflict-free, explainable study plan @live", async (
 
   const entries = page.locator(".tw-entry");
   await fillTask(entries.nth(0), {
-    course: "INFO 47546",
+    course: COURSE_IDS.theory,
     title: "Prepare for Midterm",
     date,
     weight: 90,
   });
   await fillTask(entries.nth(1), {
-    course: "INFO 49971",
+    course: COURSE_IDS.cloud,
     title: "Complete Lab Report",
     date,
     weight: 25,
@@ -123,7 +183,7 @@ test("student can revise remaining effort above the original estimate @live", as
   const entries = page.locator(".tw-entry");
 
   await fillTask(entries.nth(0), {
-    course: "INFO 47546",
+    course: COURSE_IDS.theory,
     title: "Revised Study Estimate",
     date,
     weight: 25,

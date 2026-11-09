@@ -1,9 +1,10 @@
 
 """Persistent FA2 study plan."""
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Uuid
+from sqlalchemy import DateTime, ForeignKey, JSON, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.infrastructure.orm_base import Base
@@ -24,4 +25,14 @@ class StudyPlanRecord(Base):
         ForeignKey("students.id"),
         nullable=False,
         index=True,
+    )
+
+    result_snapshot: Mapped[dict | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+
+    last_generated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )

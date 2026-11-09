@@ -391,7 +391,8 @@
   min-width: 0;
 }
 
-.tw-form-grid input:not([type="checkbox"]) {
+.tw-form-grid input:not([type="checkbox"]),
+.tw-form-grid select {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--border-dark);
