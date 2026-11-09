@@ -23,6 +23,15 @@ async function mockBackend(page) {
   // Reject any unexpected API request instead of reaching PostgreSQL.
   await page.route("**/api/v1/**", (route) => route.abort());
 
+  // A first-time student has no saved plan. Do not reach real PostgreSQL.
+  await page.route("**/api/v1/planning/plans/latest", (route) =>
+    route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "Study plan not found." }),
+    }),
+  );
+
   await page.route("**/api/v1/courses", (route) =>
     respond(route, [COURSE]),
   );

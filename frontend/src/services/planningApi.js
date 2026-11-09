@@ -27,7 +27,9 @@ async function requestJson(path, options = {}) {
         ? data.detail
         : `HTTP ${response.status}`;
 
-    throw new Error(`TimeWise API request failed: ${detail}`);
+    const error = new Error(`TimeWise API request failed: ${detail}`);
+    error.status = response.status;
+    throw error;
   }
 
   if (data === null) {
@@ -131,4 +133,8 @@ export function getPersistentStudyPlan(planId) {
   return requestJson(
     `/planning/plans/${encodeURIComponent(planId)}`,
   );
+}
+
+export function getLatestPersistentStudyPlan() {
+  return requestJson("/planning/plans/latest");
 }

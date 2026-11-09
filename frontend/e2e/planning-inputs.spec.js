@@ -22,6 +22,14 @@ test.beforeEach(async ({ page }) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
 
+    if (request.method() === "GET" && pathname === "/api/v1/planning/plans/latest") {
+      return route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Study plan not found." }),
+      });
+    }
+
     if (request.method() !== "GET" || !fixtures.has(pathname)) {
       return route.abort();
     }

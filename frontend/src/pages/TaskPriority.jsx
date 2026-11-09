@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
-  generateDemoStudyPlan,
+  generatePersistentStudyPlan,
+  getLatestPersistentStudyPlan,
   listCourses,
   listAcademicTasks,
   saveAcademicTask,
@@ -13,6 +14,8 @@ import "./TaskPriority.css";
 
 const newTask = () => ({
   id: crypto.randomUUID(),
+  persisted: false,
+  dirty: true,
   course: "",
   title: "",
   dueAt: "",
@@ -22,9 +25,17 @@ const newTask = () => ({
   difficulty: "3",
 });
 
-const newWindow = () => ({ id: crypto.randomUUID(), startAt: "", endAt: "" });
+const newWindow = () => ({
+  id: crypto.randomUUID(),
+  startAt: "",
+  endAt: "",
+  persisted: false,
+  dirty: true,
+});
 const newCommitment = () => ({
   id: crypto.randomUUID(),
+  persisted: false,
+  dirty: true,
   title: "",
   startAt: "",
   endAt: "",
@@ -132,47 +143,6 @@ function datetimeLocal(iso) {
   return local.toISOString().slice(0, 16);
 }
 
-function makeRequest(tasks, windows, commitments) {
-  if (!tasks.length) throw new Error("Add at least one academic task.");
-  if (!windows.length) throw new Error("Add at least one availability window.");
-
-  const taskInputs = tasks.map((task, index) => ({
-    id: task.id,
-    ...academicTaskPayload(task, index),
-  }));
-
-  return {
-    student_id: crypto.randomUUID(),
-    plan_id: crypto.randomUUID(),
-    evaluated_at: new Date().toISOString(),
-    tasks: taskInputs,
-    availability: windows.map((window, index) => ({
-      id: window.id,
-      interval: interval(
-        window.startAt,
-        window.endAt,
-        `Availability ${index + 1}`,
-      ),
-    })),
-    commitments: commitments.map((commitment, index) => {
-      if (!commitment.title.trim()) {
-        throw new Error(`Commitment ${index + 1}: enter a title.`);
-      }
-      return {
-        id: commitment.id,
-        title: commitment.title.trim(),
-        confirmed: commitment.confirmed,
-        interval: interval(
-          commitment.startAt,
-          commitment.endAt,
-          `Commitment ${index + 1}`,
-        ),
-      };
-    }),
-    max_block_minutes: 60,
-  };
-}
-
 function localTime(iso) {
   return new Date(iso).toLocaleString(undefined, {
     dateStyle: "medium",
@@ -252,6 +222,7 @@ export default function TaskPriority() {
           difficulty: String(record.difficulty),
           sourceAssessmentId: record.source_assessment_id ?? null,
           persisted: true,
+          dirty: false,
         }));
 
         if (active) setTasks(savedTasks);
@@ -286,6 +257,7 @@ export default function TaskPriority() {
           startAt: datetimeLocal(record.interval.start_at),
           endAt: datetimeLocal(record.interval.end_at),
           persisted: true,
+          dirty: false,
         }));
 
         if (active) {
@@ -326,6 +298,7 @@ export default function TaskPriority() {
           endAt: datetimeLocal(record.interval.end_at),
           confirmed: record.confirmed,
           persisted: true,
+          dirty: false,
         }));
 
         if (active) {
@@ -351,14 +324,64 @@ export default function TaskPriority() {
   }, []);
 
   const [plan, setPlan] = useState(null);
+  // Retain the same ID when regenerating, even if edits hide the old result.
+  const [persistedPlanId, setPersistedPlanId] = useState(null);
+  const [planOrigin, setPlanOrigin] = useState(null);
+  const [recoveryLoading, setRecoveryLoading] = useState(true);
+  const [recoveryError, setRecoveryError] = useState("");
+  const [recoveredPlanHidden, setRecoveredPlanHidden] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  // Read-only recovery. React StrictMode may replay this effect in development.
+  useEffect(() => {
+    let active = true;
+
+    getLatestPersistentStudyPlan()
+      .then((saved) => {
+        if (
+          !saved ||
+          typeof saved.plan_id !== "string" ||
+          !Array.isArray(saved.blocks) ||
+          !Array.isArray(saved.priorities) ||
+          !Array.isArray(saved.allocations) ||
+          !Number.isFinite(saved.total_scheduled_minutes) ||
+          typeof saved.explanation_available !== "boolean"
+        ) {
+          throw new Error("Saved plan API returned an invalid response.");
+        }
+
+        if (active) {
+          setPlan(saved);
+          setPersistedPlanId(saved.plan_id);
+          setPlanOrigin("saved");
+        }
+      })
+      .catch((failure) => {
+        // A missing plan is an expected first-use state, not a failure.
+        if (active && failure.status !== 404) {
+          setRecoveryError(
+            failure.message || "Could not load the latest saved plan.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setRecoveryLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   function invalidatePlan() {
+    if (planOrigin === "saved") setRecoveredPlanHidden(true);
     setPlan(null);
+    setPlanOrigin(null);
     setSelectedTaskId(null);
     setError("");
+    // A failed recovery must remain visible until a fresh page load.
   }
 
   function add(setter, factory) {
@@ -370,7 +393,7 @@ export default function TaskPriority() {
     invalidatePlan();
     setter((items) =>
       items.map((item) =>
-        item.id === id ? { ...item, [field]: value } : item,
+        item.id === id ? { ...item, [field]: value, dirty: true } : item,
       ),
     );
   }
@@ -407,7 +430,7 @@ export default function TaskPriority() {
       setTasks((items) =>
         items.map((item) =>
           item.id === taskId
-            ? { ...item, persisted: true }
+            ? { ...item, persisted: true, dirty: false }
             : item,
         ),
       );
@@ -453,7 +476,7 @@ export default function TaskPriority() {
       setWindows((items) =>
         items.map((item) =>
           item.id === windowId
-            ? { ...item, persisted: true }
+            ? { ...item, persisted: true, dirty: false }
             : item,
         ),
       );
@@ -511,7 +534,7 @@ export default function TaskPriority() {
       setCommitments((items) =>
         items.map((item) =>
           item.id === commitmentId
-            ? { ...item, persisted: true }
+            ? { ...item, persisted: true, dirty: false }
             : item,
         ),
       );
@@ -524,26 +547,64 @@ export default function TaskPriority() {
     }
   }
 
+  const hasUnsavedInputs = [...tasks, ...windows, ...commitments].some(
+    (item) => !item.persisted || item.dirty,
+  );
+
   async function generate(event) {
     event.preventDefault();
     setError("");
-    setPlan(null);
-    setSelectedTaskId(null);
 
-    let request;
-    try {
-      request = makeRequest(tasks, windows, commitments);
-    } catch (failure) {
-      setError(failure.message);
+    if (recoveryLoading || recoveryError) {
+      setError("Saved-plan recovery must succeed before generating. Refresh to retry.");
+      return;
+    }
+    if (hasUnsavedInputs) {
+      setError("Save every task, availability window, and commitment before generating.");
+      return;
+    }
+    if (!tasks.length) {
+      setError("Add and save at least one academic task.");
+      return;
+    }
+    if (!windows.length) {
+      setError("Add and save at least one availability window.");
       return;
     }
 
+    // The backend reads validated inputs from PostgreSQL. Never send a
+    // fabricated student ID or override saved inputs with unsaved UI values.
+    const planId = persistedPlanId ?? crypto.randomUUID();
+    const request = {
+      evaluated_at: new Date().toISOString(),
+      max_block_minutes: 60,
+    };
+
     setLoading(true);
+    setRecoveredPlanHidden(false);
+    setPlan(null);
+    setPlanOrigin(null);
+    setSelectedTaskId(null);
     try {
-      const result = await generateDemoStudyPlan(request);
+      const result = await generatePersistentStudyPlan(planId, request);
+      if (
+        !result ||
+        result.plan_id !== planId ||
+        !Array.isArray(result.blocks) ||
+        !Array.isArray(result.priorities) ||
+        !Array.isArray(result.allocations) ||
+        !Number.isFinite(result.total_scheduled_minutes) ||
+        result.explanation_available !== true
+      ) {
+        throw new Error(
+          "Saved plan response was invalid. Refresh to recover the persisted result.",
+        );
+      }
+      setPersistedPlanId(planId);
       setPlan(result);
+      setPlanOrigin("generated");
     } catch (failure) {
-      setError(failure.message || "Could not generate a study plan.");
+      setError(failure.message || "Could not save the generated study plan.");
     } finally {
       setLoading(false);
     }
@@ -575,6 +636,7 @@ export default function TaskPriority() {
         <fieldset
           disabled={
             loading ||
+            recoveryLoading ||
             tasksLoading ||
             availabilityLoading ||
             Boolean(tasksError) ||
@@ -1032,30 +1094,70 @@ export default function TaskPriority() {
           ))}
 
           <div className="tw-generate-row">
-            <button className="btn primary" type="submit">
+            <button
+              className="btn primary"
+              type="submit"
+              disabled={hasUnsavedInputs || Boolean(recoveryError)}
+            >
               {loading ? "Generating…" : "Generate Study Plan"}
             </button>
             <span className="tp-panel-subtext">
-              PoC planning is stateless. This plan is not saved to an account.
+              {recoveryError
+                ? "Cannot safely generate while the latest saved plan is unavailable. Refresh to retry."
+                : hasUnsavedInputs
+                  ? "Save every new or edited input before generating a plan."
+                  : "Generation saves this plan and its explanations to PostgreSQL."}
             </span>
           </div>
         </fieldset>
       </form>
 
+      {recoveryLoading && (
+        <p role="status" className="tp-panel-subtext">
+          Loading your latest saved study plan...
+        </p>
+      )}
+      {recoveryError && (
+        <p role="alert" className="tw-error">
+          Could not recover saved plan: {recoveryError}
+        </p>
+      )}
       {error && (
         <p role="alert" className="tw-error">
           {error}
         </p>
       )}
 
-      {!plan && !error && (
+      {!plan && !error && !recoveryLoading && !recoveryError && (
         <p className="tw-empty tw-results-empty">
-          No study plan generated yet. Enter your own academic data above.
+          {recoveredPlanHidden
+            ? "The recovered plan is hidden because you changed the inputs. Your previously saved plan remains in PostgreSQL; refresh to recover it. Save edited inputs before generating a new plan."
+            : "No study plan generated yet. Save your academic data above, then generate."}
         </p>
       )}
 
       {plan && (
         <div aria-label="Generated study plan" aria-live="polite">
+          {planOrigin === "saved" && (
+            <p role="status" className="tp-panel-subtext">
+              Recovered saved study plan
+              {plan.evaluated_at && (
+                <> (evaluated {localTime(plan.evaluated_at)})</>
+              )}.
+              Priority explanations and allocations reflect that saved run;
+              task titles, weight, and remaining effort reflect current records.
+            </p>
+          )}
+          {planOrigin === "generated" && (
+            <p role="status" className="tp-panel-subtext">
+              Study plan saved to PostgreSQL. Refresh to verify recovery.
+            </p>
+          )}
+          {planOrigin === "saved" && !plan.explanation_available && (
+            <p className="tp-panel-subtext">
+              This older saved plan has no stored priority explanations.
+            </p>
+          )}
           <section className="tp-summary-grid" aria-label="Study plan summary">
             <article className="tp-summary-card">
               <div className="tp-summary-label">Tasks Prioritized</div>
@@ -1121,11 +1223,11 @@ export default function TaskPriority() {
                     </div>
                     <div className="tp-task-details">
                       <div className="tp-detail">
-                        <span>Weight</span>
+                        <span>{planOrigin === "saved" ? "Current Weight" : "Weight"}</span>
                         {task?.weight}%
                       </div>
                       <div className="tp-detail">
-                        <span>Remaining Effort</span>
+                        <span>{planOrigin === "saved" ? "Current Remaining Effort" : "Remaining Effort"}</span>
                         {task?.remainingMinutes} min
                       </div>
                       <div className="tp-detail">
@@ -1206,9 +1308,9 @@ export default function TaskPriority() {
                 </div>
               )}
               <div className="tp-capacity-note">
-                This is an unsaved planning result. Plan acceptance and manual
-                block adjustment will be implemented with persistence and
-                recovery workflows.
+                {planOrigin === "saved"
+                  ? "Recovered from PostgreSQL. Plan acceptance and manual block adjustment are not implemented yet."
+                  : "Saved to PostgreSQL. Plan acceptance and manual block adjustment are not implemented yet."}
               </div>
             </div>
           </section>

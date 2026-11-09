@@ -39,6 +39,14 @@ test.beforeEach(async ({ page }) => {
       });
     }
 
+    if (method === "GET" && pathname === "/api/v1/planning/plans/latest") {
+      return route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Study plan not found." }),
+      });
+    }
+
     // Allow only the stateless demonstration scheduler.
     if (
       method === "POST" &&
