@@ -508,8 +508,10 @@ npm --prefix frontend run build
 ```
 
 Frontend Playwright tests are available through the frontend
-test:e2e script; browser installation and backend prerequisites
-depend on the selected test.
+`test:e2e` script; browser installation and backend prerequisites
+depend on the selected test. As of the November 9 M8 checkpoint,
+22 mocked Chromium browser tests passed and 2 legacy `@live` tests
+were skipped; do not treat the skipped tests as passed.
 
 ## 12. Current implementation boundaries
 
@@ -526,13 +528,20 @@ The older demonstration planning endpoint additionally provides
 priority explanations and allocation details, but does not
 persist its generated plan.
 
-The persistent planning response currently includes saved study
-blocks and scheduled minutes, not the complete explanation
-payload from the demonstration endpoint.
+The persistent planning response includes saved study blocks,
+scheduled minutes, original `priorities` and `allocations`, the
+`evaluated_at` timestamp, and `explanation_available` status.
+The snapshot is preserved when a plan is recovered via
+`GET /api/v1/planning/plans/{plan_id}` or
+`GET /api/v1/planning/plans/latest`. Older plans without snapshot
+metadata can report `explanation_available=false`.
 
-At this development stage, several React pages still contain
-prototype or local-state behavior. Having the APIs implemented
-does not mean that every frontend feature is connected yet.
+Since M8 PR #9, the React Study Plan page generates plans from
+*saved* academic inputs, retrieves the latest plan on load, and
+blocks generation while edits remain unsaved. The older stateless
+demo endpoint still exists for isolated testing. FA1 assessment/PDF
+intake, FA3 live analytics, and FA4 recommendations remain incomplete;
+do not infer those are integrated simply because FA2 is working.
 
 PDF extraction, production authentication, and cloud deployment
 must not be represented as complete without separate verification.

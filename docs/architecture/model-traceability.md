@@ -1,8 +1,8 @@
 # TimeWise — Architectural Release Model-to-Code Traceability
 
 **Project:** TimeWise | INFO 49635
-**Reviewed:** November 8, 2026
-**Reference implementation:** `e5f661a`, plus in-progress M8 frontend changes
+**Reviewed:** November 9, 2026 (post-M8 merge)
+**Reference implementation:** `develop` at `7a45b86` (PR #9); source-based sections originally reviewed at `e5f661a`
 **Status:** Working traceability baseline; subject to team and Visual Paradigm review
 
 ## 1. Purpose and authoritative models
@@ -70,17 +70,17 @@ the corresponding diagram responsibilities.
 | Design subject                  | Visual Paradigm target                               | Implementation evidence                                                                                                                                                 | Current status                                                                |
 | ------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Common UI shell                 | UI structural overview and system architecture       | `frontend/src/App.jsx`, `frontend/src/components/Layout.jsx`                                                                                                            | Implemented                                                                   |
-| FA1 course management           | FA1 structural overview                              | `backend/app/api/v1/courses.py`, `backend/app/domain/academic/course.py`, `backend/app/infrastructure/repositories/course_repository.py`                                | Backend implemented; React integration pending                                |
+| FA1 course management           | FA1 structural overview                              | `backend/app/api/v1/courses.py`, `backend/app/domain/academic/course.py`, `frontend/src/pages/AcademicIntake.jsx`                                                       | Course persistence and React integration implemented; assessment workflow pending |
 | FA1 assessment confirmation     | FA1 structural overview and confirmation interaction | `backend/app/domain/academic/assessment.py`, `backend/app/application/intake/assessment_service.py`, `backend/app/infrastructure/repositories/assessment_repository.py` | Domain, service and persistence implemented; complete intake workflow pending |
 | FA2 scheduling engine           | FA2 structural overview and scheduling interaction   | `backend/app/application/planning/`, `backend/app/domain/planning/`                                                                                                     | Implemented and tested                                                        |
 | FA2 scheduling inputs           | FA2 interaction and persistence collaboration        | `backend/app/api/v1/scheduling_inputs.py`, `backend/app/infrastructure/repositories/scheduling_inputs_writer.py`                                                        | Backend implemented and integration-tested                                    |
-| FA2 persistent study plans      | FA2 planning interaction                             | `backend/app/api/v1/persistent_planning.py`, `backend/app/application/planning/persistent_planning.py`                                                                  | Backend implemented and integration-tested                                    |
+| FA2 persistent study plans      | FA2 planning interaction                             | `backend/app/api/v1/persistent_planning.py`, `backend/app/application/planning/persistent_planning.py`, `backend/app/application/planning/planning_snapshot.py`           | Backend + React integrated, PostgreSQL and F5 recovery verified (PR #9)       |
 | FA3 experience and analytics    | FA3 structural overview                              | `frontend/src/pages/Dashboard.jsx`, `frontend/src/pages/MainDashboard.jsx`                                                                                              | Prototype UI; live analytics integration pending                              |
 | FA4 recommendations             | FA4 structural overview                              | `frontend/src/pages/ResourceRequest.jsx`                                                                                                                                | Prototype UI; recommendation service integration pending                      |
 | Student authentication boundary | Shared application/infrastructure architecture       | `backend/app/api/v1/auth.py`, `backend/app/infrastructure/models/student.py`                                                                                            | Development-only authentication implemented                                   |
 | PostgreSQL persistence          | Infrastructure structural overview                   | `backend/app/infrastructure/models/`, `backend/app/infrastructure/repositories/`                                                                                        | Implemented                                                                   |
 | Database migrations             | Deployment and persistence model                     | `backend/migrations/`, `backend/alembic.ini`                                                                                                                            | Implemented and tested                                                        |
-| Development deployment          | Deployment Model                                     | `compose.yaml`, `.env.example`, `frontend/vite.config.js`                                                                                                               | Configuration prepared; complete startup verification pending                 |
+| Development deployment          | Deployment Model                                     | `compose.yaml`, `.env.example`, `frontend/vite.config.js`                                                                                                               | Local browser/Vite, FastAPI, PostgreSQL startup and auth proxy verified       |
 
 The implementation paths describe actual repository locations.
 They are not a requirement to rename existing Visual Paradigm
@@ -109,8 +109,10 @@ planning-related application logic.
 
 ### Important boundary
 
-The current Academic Intake React page still manages
-prototype/local course and assessment state.
+The Academic Intake React page now loads and saves student-owned
+courses through the authenticated API. Assessment candidates and
+PDF selection remain prototype/local rather than a confirmed,
+persisted intake workflow.
 
 A complete PDF extraction, assessment confirmation, and
 persistent frontend-to-backend intake workflow has not yet
@@ -174,9 +176,10 @@ Implementation:
 
 - `backend/app/api/v1/planning_demo.py`
 - `backend/app/api/v1/planning_adapter.py`
-- `frontend/src/pages/TaskPriority.jsx`
 
 The demonstration request provides its own planning inputs.
+The React Study Plan page now uses persistent planning for its normal
+generation workflow, not this demonstration endpoint.
 
 The response includes priorities, explanation contributions,
 task allocations, study blocks and scheduled minutes.
@@ -188,6 +191,7 @@ the generated study plan.
 
 `PUT /api/v1/planning/plans/{plan_id}`
 `GET /api/v1/planning/plans/{plan_id}`
+`GET /api/v1/planning/plans/latest`
 
 Implementation:
 
@@ -202,14 +206,17 @@ deterministic scheduler, and persists the generated plan.
 Regeneration using the same plan ID replaces its associated
 saved study blocks within the database transaction.
 
-The current persistent HTTP response contains:
+The persistent HTTP response now includes:
 
-- Plan ID
-- Study blocks
-- Total scheduled minutes
+- Plan ID, scheduled study blocks and total scheduled minutes
+- `evaluated_at`, `priorities`, `allocations` and `explanation_available`
 
-It does not yet expose the full priority explanations and
-allocation details returned by the demonstration endpoint.
+Generation stores a versioned snapshot of original ranking
+contributions and allocations alongside the study plan; retrieval
+returns those saved reasons rather than recalculating them from
+newer inputs. Legacy plans without snapshots can return
+`explanation_available=false`. Regeneration atomically replaces the
+plan blocks and snapshot in the same transaction.
 
 ### Persistent scheduling-input API
 
@@ -225,21 +232,19 @@ boundaries.
 
 ### React integration status
 
-`frontend/src/services/planningApi.js` contains the
-demonstration planning client and new M8 persistent API
-client functions.
+The normal Study Plan workflow now calls the student-scoped
+persistent planning API through `frontend/src/services/planningApi.js`.
+`frontend/src/pages/TaskPriority.jsx` loads saved academic inputs,
+generates/regenerates with `PUT`, recovers the latest plan on page
+entry and refresh, displays historical explanations and blocks
+generation with unsaved inputs or unresolved recovery failures.
 
-The persistent functions are not yet connected throughout
-the Academic Intake and Study Plan pages.
-
-`frontend/vite.config.js` provides a localhost-bound,
-development-only authentication proxy configuration.
-
-The local Vite proxy has passed syntax/build checks and a
-live authenticated HTTP smoke test. The direct FastAPI request
-without a bearer token returned HTTP 401, while the request
-through Vite returned HTTP 200 and valid JSON. React-page
-integration remains pending.
+`frontend/vite.config.js` remains a **localhost-bound,
+development-only** authentication proxy. Playwright mocks passed
+22 cases (2 older `@live` tests skipped); live React → FastAPI →
+PostgreSQL generation and F5 recovery were separately demonstrated
+on November 9. No production authentication or acceptance workflow
+is implied.
 
 ### FA2 modeling responsibility
 
@@ -312,6 +317,7 @@ Migration evidence:
 
 - `backend/migrations/versions/ef9fd4944a4f_create_initial_academic_tables.py`
 - `backend/migrations/versions/9dcaa9d51f03_add_fa2_scheduling_persistence_tables.py`
+- `backend/migrations/versions/fd390b61a824_add_study_plan_result_snapshot.py`
 
 Infrastructure evidence:
 
@@ -392,24 +398,23 @@ verified running environment.
 
 ## 10. Verification evidence
 
-The latest reported local development checks include:
+The latest reported development checks, as of November 9 after PR #9:
 
-| Verification                                      | Reported result        |
-| ------------------------------------------------- | ---------------------- |
-| Backend standard pytest suite                     | 279 passed, 12 skipped |
-| PostgreSQL scheduling HTTP integration            | 1 passed               |
-| Frontend Vite production build                    | Passed                 |
-| M8 API client syntax and exports                  | Passed                 |
-| Vite development proxy syntax                     | Passed                 |
-| Docker Compose configuration validation           | Passed                 |
-| Authenticated Vite proxy HTTP smoke test | Passed: HTTP 200 via proxy; HTTP 401 without bearer token |
-| Full React-page persistence integration | Pending |
-| Fresh-clone setup on other team computers         | Pending                |
-| Public cloud deployment                           | Not verified           |
+| Verification | Result and scope |
+| --- | --- |
+| Backend regression | 292 passed; 12 skipped (PostgreSQL-gated tests disabled in this run) |
+| PostgreSQL S21.12S rollback-only HTTP workflow | Passed in the approved existing local DB; student isolation, snapshots, regeneration, and post-rollback data preservation verified |
+| Frontend Vite production build | Passed |
+| Playwright Chromium browser tests | 22 passed, 2 skipped (`@live` cases) |
+| Authenticated Vite proxy | Passed HTTP 200 with demo token; direct API without bearer token rejected |
+| Real React persistent generation and F5 recovery | Passed for one 120-minute development-student plan; its saved explanation was retrievable after refresh |
+| Fresh-clone setup on other team computers | Not yet evidenced |
+| Public cloud deployment | Not verified |
 
-The PostgreSQL HTTP integration exercises course and task
-creation, availability, commitments, plan generation,
-regeneration, retrieval and student isolation.
+The S21.12S workflow used an outer transaction and rolled back
+temporary records; it did **not** create a separate disposable
+database. The subsequent browser smoke test did persist a plan
+for the existing development student.
 
 Skipped PostgreSQL tests are not treated as passed tests.
 
@@ -419,11 +424,15 @@ checks, not formal team acceptance or grading approval.
 ## 11. Open integration and modeling items
 
 - [x] Verify the new M8 development proxy against running FastAPI.
-- [ ] Connect the Academic Intake page to persistent courses.
-- [ ] Connect scheduling inputs in the Study Plan page to
+- [x] Connect the Academic Intake page to persistent courses.
+- [x] Connect scheduling inputs in the Study Plan page to
       persistent backend endpoints.
-- [ ] Generate and retrieve saved plans through the React UI.
-- [ ] Preserve explainability when integrating persistent plans.
+- [x] Generate and retrieve saved plans through the React UI.
+- [x] Preserve saved explanations and allocation snapshots on recovery.
+- [ ] Demonstrate *live* saved-input changes → same-plan-ID
+      regeneration → subsequent F5 recovery (mock/backend covered).
+- [ ] Implement missed-session adaptive recovery, manual block edits,
+      and plan acceptance as separate capabilities, if within scope.
 - [ ] Reconcile FA1–FA4 structural overviews with current code
       and clearly identify planned components.
 - [ ] Reconcile FA2 Collaboration Overview and sequence diagrams
@@ -448,13 +457,14 @@ Relevant local architecture references:
 - `ADR-001-layered-modular-monolith.md`
 - `ADR-002-digital-paper-ui.md`
 - `m3-priority-policy.md`
-- `diagrams/software-system-architecture.puml`
-- `diagrams/confirm-and-generate-sequence.puml`
+- `docs/TimeWise System Architecture Diagram.png` (illustrative overview)
+- `docs/team/TimeWise_Architectural_Release_Team_Handoff.md`
 
-These are supporting development references and must be
-reconciled with the current Visual Paradigm project.
-
-The `.puml` files are not substitutes for graded UML diagrams.
+Historical PlantUML sketches, where retained, are supporting
+references, not an assertion that those `.puml` paths exist in this
+repository snapshot. The authoritative graded UML remains in the
+team's Visual Paradigm VPository; its current approvals and diagram
+contents must be checked there.
 
 ## 13. Review and maintenance rule
 

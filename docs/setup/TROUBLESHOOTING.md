@@ -571,13 +571,20 @@ PUT /api/v1/planning/plans/{plan_id}
 
 loads saved student data and persists a generated study plan.
 
-The persistent response currently includes the plan ID,
-study blocks, and total scheduled minutes, rather than the
-complete demonstration explanation response.
+Since M8 PR #9, the persistent API also returns `evaluated_at`,
+`priorities`, `allocations`, and `explanation_available`; it stores
+original explanation/allocation snapshots alongside study blocks.
+A legacy plan may return `explanation_available=false` and empty
+explanations. This is expected when no historical snapshot exists.
 
-This distinction is part of the current PoC implementation.
+`GET /api/v1/planning/plans/latest` returns the most recently
+generated plan for the authenticated student, or HTTP 404 if no
+saved plan exists. Treat a 404 as a first-use state, but display
+other failures (401/503/500) rather than calling them “no plan”.
 
-Do not assume both endpoint responses have identical fields.
+The demo API still accepts unsaved request-supplied inputs; the
+persistent API schedules only PostgreSQL-saved student data.
+Do not assume the two request contracts are identical.
 
 ## 18. PostgreSQL integration tests are skipped
 
