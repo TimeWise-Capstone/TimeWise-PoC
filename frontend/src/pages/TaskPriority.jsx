@@ -1,5 +1,14 @@
-import { useState } from "react";
-import { generateDemoStudyPlan } from "../services/planningApi.js";
+import { useEffect, useState } from "react";
+import {
+  generateDemoStudyPlan,
+  listCourses,
+  listAcademicTasks,
+  saveAcademicTask,
+  listStudyAvailability,
+  saveStudyAvailability,
+  listStudentCommitments,
+  saveStudentCommitment,
+} from "../services/planningApi.js";
 import "./TaskPriority.css";
 
 const newTask = () => ({
@@ -53,57 +62,84 @@ function interval(startAt, endAt, label) {
   return { start_at: start, end_at: end };
 }
 
+function academicTaskPayload(task, index) {
+  const name = task.title.trim();
+  const courseId = task.course.trim();
+
+  if (!name || !courseId) {
+    throw new Error(
+      `Task ${index + 1}: select a course and enter a task title.`,
+    );
+  }
+
+  const weight = Number(task.weight);
+  if (
+    task.weight === "" ||
+    !Number.isFinite(weight) ||
+    weight < 0 ||
+    weight > 100
+  ) {
+    throw new Error(
+      `Task ${index + 1}: grade weight must be between 0 and 100%.`,
+    );
+  }
+
+  const estimated = validMinutes(
+    task.estimatedMinutes,
+    `Task ${index + 1} estimated effort`,
+  );
+
+  const remaining = validMinutes(
+    task.remainingMinutes,
+    `Task ${index + 1} remaining effort`,
+    true,
+  );
+
+  const difficulty = validMinutes(
+    task.difficulty,
+    `Task ${index + 1} difficulty`,
+  );
+
+  if (difficulty > 5) {
+    throw new Error(
+      `Task ${index + 1}: difficulty must be between 1 and 5.`,
+    );
+  }
+
+  return {
+    course_id: courseId,
+    title: name,
+    due_at: timestamp(task.dueAt, `Task ${index + 1} deadline`),
+    weight_percent: weight,
+    estimated_effort_minutes: estimated,
+    remaining_effort_minutes: remaining,
+    difficulty,
+    source_assessment_id: task.sourceAssessmentId ?? null,
+  };
+}
+
+function datetimeLocal(iso) {
+  const date = new Date(iso);
+
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error("Saved academic task has an invalid deadline.");
+  }
+
+  const local = new Date(
+    date.getTime() - date.getTimezoneOffset() * 60000,
+  );
+
+  return local.toISOString().slice(0, 16);
+}
+
 function makeRequest(tasks, windows, commitments) {
   if (!tasks.length) throw new Error("Add at least one academic task.");
   if (!windows.length) throw new Error("Add at least one availability window.");
 
-  const courseIds = new Map();
-  const taskInputs = tasks.map((task, index) => {
-    const name = task.title.trim();
-    const course = task.course.trim();
-    if (!name || !course) {
-      throw new Error(`Task ${index + 1}: enter a course and task title.`);
-    }
-    const weight = Number(task.weight);
-    if (
-      task.weight === "" ||
-      !Number.isFinite(weight) ||
-      weight < 0 ||
-      weight > 100
-    ) {
-      throw new Error(
-        `Task ${index + 1}: grade weight must be between 0 and 100%.`,
-      );
-    }
-    const estimated = validMinutes(
-      task.estimatedMinutes,
-      `Task ${index + 1} estimated effort`,
-    );
-    const remaining = validMinutes(
-      task.remainingMinutes,
-      `Task ${index + 1} remaining effort`,
-      true,
-    );
-    const difficulty = validMinutes(
-      task.difficulty,
-      `Task ${index + 1} difficulty`,
-    );
-    if (difficulty > 5)
-      throw new Error(`Task ${index + 1}: difficulty must be between 1 and 5.`);
-    const courseKey = course.toLowerCase();
-    if (!courseIds.has(courseKey))
-      courseIds.set(courseKey, crypto.randomUUID());
-    return {
-      id: task.id,
-      course_id: courseIds.get(courseKey),
-      title: name,
-      due_at: timestamp(task.dueAt, `Task ${index + 1} deadline`),
-      weight_percent: weight,
-      estimated_effort_minutes: estimated,
-      remaining_effort_minutes: remaining,
-      difficulty,
-    };
-  });
+  const taskInputs = tasks.map((task, index) => ({
+    id: task.id,
+    ...academicTaskPayload(task, index),
+  }));
 
   return {
     student_id: crypto.randomUUID(),
@@ -148,6 +184,172 @@ export default function TaskPriority() {
   const [tasks, setTasks] = useState([]);
   const [windows, setWindows] = useState([]);
   const [commitments, setCommitments] = useState([]);
+  const [tasksLoading, setTasksLoading] = useState(true);
+  const [tasksError, setTasksError] = useState("");
+  const [taskSaveError, setTaskSaveError] = useState("");
+  const [savingTaskId, setSavingTaskId] = useState(null);
+
+  const [availabilityLoading, setAvailabilityLoading] = useState(true);
+  const [availabilityError, setAvailabilityError] = useState("");
+  const [availabilitySaveError, setAvailabilitySaveError] = useState("");
+  const [savingWindowId, setSavingWindowId] = useState(null);
+
+  const [commitmentsLoading, setCommitmentsLoading] = useState(true);
+  const [commitmentsError, setCommitmentsError] = useState("");
+  const [commitmentSaveError, setCommitmentSaveError] = useState("");
+  const [savingCommitmentId, setSavingCommitmentId] = useState(null);
+
+  const [courses, setCourses] = useState([]);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  const [coursesError, setCoursesError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    listCourses()
+      .then((records) => {
+        if (!Array.isArray(records)) {
+          throw new Error("Courses API returned an invalid list.");
+        }
+
+        if (active) {
+          setCourses(records);
+        }
+      })
+      .catch((failure) => {
+        if (active) {
+          setCoursesError(failure.message || "Could not load saved courses.");
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setCoursesLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    listAcademicTasks()
+      .then((records) => {
+        if (!Array.isArray(records)) {
+          throw new Error("Academic tasks API returned an invalid list.");
+        }
+
+        const savedTasks = records.map((record) => ({
+          id: record.id,
+          course: record.course_id,
+          title: record.title,
+          dueAt: datetimeLocal(record.due_at),
+          weight: String(record.weight_percent),
+          estimatedMinutes: String(record.estimated_effort_minutes),
+          remainingMinutes: String(record.remaining_effort_minutes),
+          difficulty: String(record.difficulty),
+          sourceAssessmentId: record.source_assessment_id ?? null,
+          persisted: true,
+        }));
+
+        if (active) setTasks(savedTasks);
+      })
+      .catch((failure) => {
+        if (active) {
+          setTasksError(
+            failure.message || "Could not load saved tasks.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setTasksLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    listStudyAvailability()
+      .then((records) => {
+        if (!Array.isArray(records)) {
+          throw new Error("Availability API returned an invalid list.");
+        }
+
+        const savedWindows = records.map((record) => ({
+          id: record.id,
+          startAt: datetimeLocal(record.interval.start_at),
+          endAt: datetimeLocal(record.interval.end_at),
+          persisted: true,
+        }));
+
+        if (active) {
+          setWindows(savedWindows);
+        }
+      })
+      .catch((failure) => {
+        if (active) {
+          setAvailabilityError(
+            failure.message || "Could not load saved availability.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setAvailabilityLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    listStudentCommitments()
+      .then((records) => {
+        if (!Array.isArray(records)) {
+          throw new Error("Commitments API returned an invalid list.");
+        }
+
+        const savedCommitments = records.map((record) => ({
+          id: record.id,
+          title: record.title,
+          startAt: datetimeLocal(record.interval.start_at),
+          endAt: datetimeLocal(record.interval.end_at),
+          confirmed: record.confirmed,
+          persisted: true,
+        }));
+
+        if (active) {
+          setCommitments(savedCommitments);
+        }
+      })
+      .catch((failure) => {
+        if (active) {
+          setCommitmentsError(
+            failure.message || "Could not load saved commitments.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setCommitmentsLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const [plan, setPlan] = useState(null);
   const [selectedTaskId, setSelectedTaskId] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -176,6 +378,150 @@ export default function TaskPriority() {
   function remove(setter, id) {
     invalidatePlan();
     setter((items) => items.filter((item) => item.id !== id));
+  }
+
+  async function saveTask(taskId) {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task) return;
+
+    setTaskSaveError("");
+
+    let payload;
+
+    try {
+      payload = academicTaskPayload(task, tasks.indexOf(task));
+    } catch (failure) {
+      setTaskSaveError(failure.message);
+      return;
+    }
+
+    setSavingTaskId(taskId);
+
+    try {
+      const saved = await saveAcademicTask(taskId, payload);
+
+      if (saved.id !== taskId) {
+        throw new Error("Unexpected task ID returned by API.");
+      }
+
+      setTasks((items) =>
+        items.map((item) =>
+          item.id === taskId
+            ? { ...item, persisted: true }
+            : item,
+        ),
+      );
+    } catch (failure) {
+      setTaskSaveError(
+        failure.message || "Could not save academic task.",
+      );
+    } finally {
+      setSavingTaskId(null);
+    }
+  }
+
+  async function saveAvailability(windowId) {
+    const availability = windows.find((item) => item.id === windowId);
+    if (!availability) return;
+
+    setAvailabilitySaveError("");
+
+    let payload;
+
+    try {
+      payload = {
+        interval: interval(
+          availability.startAt,
+          availability.endAt,
+          "Study availability",
+        ),
+      };
+    } catch (failure) {
+      setAvailabilitySaveError(failure.message);
+      return;
+    }
+
+    setSavingWindowId(windowId);
+
+    try {
+      const saved = await saveStudyAvailability(windowId, payload);
+
+      if (saved.id !== windowId) {
+        throw new Error("Unexpected availability ID returned by API.");
+      }
+
+      setWindows((items) =>
+        items.map((item) =>
+          item.id === windowId
+            ? { ...item, persisted: true }
+            : item,
+        ),
+      );
+    } catch (failure) {
+      setAvailabilitySaveError(
+        failure.message || "Could not save study availability.",
+      );
+    } finally {
+      setSavingWindowId(null);
+    }
+  }
+
+  async function saveCommitment(commitmentId) {
+    const commitment = commitments.find(
+      (item) => item.id === commitmentId,
+    );
+
+    if (!commitment) return;
+
+    setCommitmentSaveError("");
+
+    let payload;
+
+    try {
+      if (!commitment.title.trim()) {
+        throw new Error("Enter a commitment title.");
+      }
+
+      payload = {
+        title: commitment.title.trim(),
+        interval: interval(
+          commitment.startAt,
+          commitment.endAt,
+          "Commitment",
+        ),
+        confirmed: Boolean(commitment.confirmed),
+      };
+    } catch (failure) {
+      setCommitmentSaveError(failure.message);
+      return;
+    }
+
+    setSavingCommitmentId(commitmentId);
+
+    try {
+      const saved = await saveStudentCommitment(
+        commitmentId,
+        payload,
+      );
+
+      if (saved.id !== commitmentId) {
+        throw new Error("Unexpected commitment ID returned by API.");
+      }
+
+      setCommitments((items) =>
+        items.map((item) =>
+          item.id === commitmentId
+            ? { ...item, persisted: true }
+            : item,
+        ),
+      );
+    } catch (failure) {
+      setCommitmentSaveError(
+        failure.message || "Could not save commitment.",
+      );
+    } finally {
+      setSavingCommitmentId(null);
+    }
   }
 
   async function generate(event) {
@@ -226,7 +572,21 @@ export default function TaskPriority() {
       </div>
 
       <form onSubmit={generate} className="panel tp-panel tw-planning-form">
-        <fieldset disabled={loading} className="tw-planning-fieldset">
+        <fieldset
+          disabled={
+            loading ||
+            tasksLoading ||
+            availabilityLoading ||
+            Boolean(tasksError) ||
+            Boolean(availabilityError) ||
+            Boolean(savingTaskId) ||
+            Boolean(savingWindowId) ||
+            commitmentsLoading ||
+            Boolean(commitmentsError) ||
+            Boolean(savingCommitmentId)
+          }
+          className="tw-planning-fieldset"
+        >
           <div className="tw-section-heading">
             <div>
               <h2>Academic Tasks</h2>
@@ -240,32 +600,95 @@ export default function TaskPriority() {
               Add Task
             </button>
           </div>
-          {tasks.length === 0 && (
+
+          {coursesError && (
+            <p role="alert" className="tw-error">
+              Could not load courses: {coursesError}
+            </p>
+          )}
+          {!coursesLoading && !coursesError && courses.length === 0 && (
+            <p className="tp-panel-subtext">
+              Create a course in Academic Intake before adding academic tasks.
+            </p>
+          )}
+
+          {tasksLoading && (
+            <p className="tp-panel-subtext">Loading saved tasks...</p>
+          )}
+          {tasksError && (
+            <p role="alert" className="tw-error">
+              Could not load tasks: {tasksError}. Refresh to retry.
+            </p>
+          )}
+          {taskSaveError && (
+            <p role="alert" className="tw-error">{taskSaveError}</p>
+          )}
+          {!tasksLoading && !tasksError && tasks.length === 0 && (
             <p className="tw-empty">Add a task to begin creating your plan.</p>
           )}
           {tasks.map((task, index) => (
             <div className="tw-entry" key={task.id}>
               <div className="tw-section-heading">
                 <strong>Task {index + 1}</strong>
-                <button
-                  className="btn"
-                  type="button"
-                  onClick={() => remove(setTasks, task.id)}
-                >
-                  Remove
-                </button>
+                <div className="tp-action-row">
+                  {!task.persisted && (
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => remove(setTasks, task.id)}
+                    >
+                      Remove Draft
+                    </button>
+                  )}
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => saveTask(task.id)}
+                  >
+                    {savingTaskId === task.id
+                      ? "Saving..."
+                      : task.persisted
+                        ? "Save Changes"
+                        : "Save Task"}
+                  </button>
+                </div>
               </div>
+              {task.persisted && (
+                <p className="tp-panel-subtext">
+                  Course cannot be changed after saving.
+                  Other edits require Save Changes.
+                  Permanent deletion is not supported yet.
+                </p>
+              )}
               <div className="tw-form-grid">
                 <label>
                   Course
-                  <input
+                  <select
                     required
+                    disabled={
+                      task.persisted ||
+                      coursesLoading ||
+                      Boolean(coursesError) ||
+                      courses.length === 0
+                    }
                     value={task.course}
-                    placeholder="Course code or name"
                     onChange={(event) =>
                       update(setTasks, task.id, "course", event.target.value)
                     }
-                  />
+                  >
+                    <option value="">
+                      {coursesLoading
+                        ? "Loading courses..."
+                        : courses.length === 0
+                          ? "No saved courses"
+                          : "Select a saved course"}
+                    </option>
+                    {courses.map((course) => (
+                      <option key={course.id} value={course.id}>
+                        {course.code} — {course.name}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label>
                   Task title
@@ -377,21 +800,67 @@ export default function TaskPriority() {
               Add Availability
             </button>
           </div>
-          {windows.length === 0 && (
-            <p className="tw-empty">No available study time entered yet.</p>
+          {availabilityLoading && (
+            <p className="tp-panel-subtext">
+              Loading saved availability...
+            </p>
           )}
+
+          {availabilityError && (
+            <p role="alert" className="tw-error">
+              Could not load availability: {availabilityError}.
+              Refresh to retry.
+            </p>
+          )}
+
+          {availabilitySaveError && (
+            <p role="alert" className="tw-error">
+              {availabilitySaveError}
+            </p>
+          )}
+
+          {!availabilityLoading &&
+            !availabilityError &&
+            windows.length === 0 && (
+              <p className="tw-empty">
+                No available study time entered yet.
+              </p>
+            )}
           {windows.map((window, index) => (
             <div className="tw-entry" key={window.id}>
               <div className="tw-section-heading">
                 <strong>Window {index + 1}</strong>
-                <button
-                  className="btn"
-                  type="button"
-                  onClick={() => remove(setWindows, window.id)}
-                >
-                  Remove
-                </button>
+                <div className="tp-action-row">
+                  {!window.persisted && (
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => remove(setWindows, window.id)}
+                    >
+                      Remove Draft
+                    </button>
+                  )}
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => saveAvailability(window.id)}
+                  >
+                    {savingWindowId === window.id
+                      ? "Saving..."
+                      : window.persisted
+                        ? "Save Changes"
+                        : "Save Availability"}
+                  </button>
+                </div>
               </div>
+
+              {window.persisted && (
+                <p className="tp-panel-subtext">
+                  Previously saved. Edits require Save Changes.
+                  Permanent deletion is not supported yet.
+                </p>
+              )}
+
               <div className="tw-form-grid">
                 <label>
                   Available from
@@ -439,18 +908,62 @@ export default function TaskPriority() {
               Add Commitment
             </button>
           </div>
+          {commitmentsLoading && (
+            <p className="tp-panel-subtext">
+              Loading saved commitments...
+            </p>
+          )}
+
+          {commitmentsError && (
+            <p role="alert" className="tw-error">
+              Could not load commitments: {commitmentsError}.
+              Refresh to retry.
+            </p>
+          )}
+
+          {commitmentSaveError && (
+            <p role="alert" className="tw-error">
+              {commitmentSaveError}
+            </p>
+          )}
+
           {commitments.map((commitment, index) => (
             <div className="tw-entry" key={commitment.id}>
               <div className="tw-section-heading">
                 <strong>Commitment {index + 1}</strong>
-                <button
-                  className="btn"
-                  type="button"
-                  onClick={() => remove(setCommitments, commitment.id)}
-                >
-                  Remove
-                </button>
+                <div className="tp-action-row">
+                  {!commitment.persisted && (
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() =>
+                        remove(setCommitments, commitment.id)
+                      }
+                    >
+                      Remove Draft
+                    </button>
+                  )}
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => saveCommitment(commitment.id)}
+                  >
+                    {savingCommitmentId === commitment.id
+                      ? "Saving..."
+                      : commitment.persisted
+                        ? "Save Changes"
+                        : "Save Commitment"}
+                  </button>
+                </div>
               </div>
+
+              {commitment.persisted && (
+                <p className="tp-panel-subtext">
+                  Previously saved. Edits require Save Changes.
+                  Permanent deletion is not supported yet.
+                </p>
+              )}
+
               <div className="tw-form-grid">
                 <label>
                   Commitment title
@@ -595,7 +1108,9 @@ export default function TaskPriority() {
                           {task?.title || "Academic task"}
                         </div>
                         <div className="tp-task-meta">
-                          {task?.course} · Due{" "}
+                          {courses.find((course) => course.id === task?.course)
+                            ?.code || "Course"}{" "}
+                          · Due{" "}
                           {task?.dueAt &&
                             localTime(timestamp(task.dueAt, "deadline"))}
                         </div>
