@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.v1 import persistent_planning
+from app.application.planning.planning_workflow import PlanningWorkflowResult
 from app.domain.planning.study_block import StudyBlock
 from app.domain.planning.study_plan import StudyPlan
 from app.domain.planning.time_interval import TimeInterval
@@ -164,8 +165,12 @@ def test_put_uses_authenticated_student_and_serializes_blocks(
 
         def generate_for_student(self, **kwargs):
             called.update(kwargs)
-            return SimpleNamespace(
-                allocation=SimpleNamespace(plan=plan)
+            return PlanningWorkflowResult(
+                ranked_tasks=(),
+                allocation=SimpleNamespace(
+                    plan=plan,
+                    task_allocations=(),
+                ),
             )
 
     monkeypatch.setattr(
@@ -200,10 +205,10 @@ def test_get_returns_student_owned_plan(api, monkeypatch):
         def __init__(self, session):
             pass
 
-        def get_for_student(self, student_id, plan_id):
+        def get_saved_for_student(self, student_id, plan_id):
             assert student_id == STUDENT
             assert plan_id == PLAN
-            return plan
+            return SimpleNamespace(plan=plan, result_snapshot=None)
 
     monkeypatch.setattr(
         persistent_planning,
@@ -225,7 +230,7 @@ def test_get_hides_inaccessible_plan(api, monkeypatch):
         def __init__(self, session):
             pass
 
-        def get_for_student(self, student_id, plan_id):
+        def get_saved_for_student(self, student_id, plan_id):
             assert student_id == STUDENT
             return None
 

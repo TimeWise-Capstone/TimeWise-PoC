@@ -16,6 +16,7 @@ from app.api.v1.persistent_planning_schemas import (
     GeneratePersistentPlanRequest,
     PersistedStudyPlanResponse,
 )
+from app.application.planning.planning_snapshot import build_planning_snapshot
 from app.application.planning.persistent_planning import (
     PersistentPlanningService,
 )
@@ -96,11 +97,40 @@ def generate_persistent_plan(
         )
 
         response = study_plan_to_response(
-            result.allocation.plan
+            result.allocation.plan,
+            result_snapshot=build_planning_snapshot(
+                result,
+                evaluated_at=request.evaluated_at,
+            ),
         )
 
     # The transaction has committed before returning.
     return response
+
+
+@router.get(
+    "/plans/latest",
+    response_model=PersistedStudyPlanResponse,
+)
+def get_latest_persistent_plan(
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> PersistedStudyPlanResponse:
+    """Recover the student's most recently generated plan."""
+    saved = SqlAlchemyStudyPlanRepository(
+        session
+    ).get_latest_saved_for_student(student_id)
+
+    if saved is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Study plan not found.",
+        )
+
+    return study_plan_to_response(
+        saved.plan,
+        result_snapshot=saved.result_snapshot,
+    )
 
 
 @router.get(
@@ -116,15 +146,18 @@ def get_persistent_plan(
 
     repository = SqlAlchemyStudyPlanRepository(session)
 
-    plan = repository.get_for_student(
+    saved = repository.get_saved_for_student(
         student_id,
         plan_id,
     )
 
-    if plan is None:
+    if saved is None:
         raise HTTPException(
             status_code=404,
             detail="Study plan not found.",
         )
 
-    return study_plan_to_response(plan)
+    return study_plan_to_response(
+        saved.plan,
+        result_snapshot=saved.result_snapshot,
+    )
