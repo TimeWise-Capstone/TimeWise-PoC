@@ -23,7 +23,7 @@ infrastructure.
 
 ## 1. Project Status
 
-**Last reviewed: November 8, 2026**
+**Last reviewed: November 9, 2026 (post-M8 merge, PR #9)**
 
 TimeWise has progressed beyond its original frontend-only
 Inception prototype.
@@ -43,16 +43,18 @@ The current backend implements:
 These capabilities have been verified through backend tests,
 including a real PostgreSQL HTTP integration workflow.
 
-**Frontend integration remains in progress.**
+**M8 React persistent planning integration is merged into `develop`.**
 
-The React application retains the original Digital Paper
-interface. Its demonstration study-plan workflow is functional,
-but the newer persistent API operations are not yet fully
-connected to the student-facing pages.
+The Digital Paper Study Plan page saves scheduling inputs, generates
+and regenerates plans through the persistent API, restores the latest
+saved plan and original explanations after refresh, and blocks
+generation when inputs are unsaved or recovery has failed. The demo
+endpoint remains available separately for isolated demonstrations.
 
-The repository should therefore be described as an
-**integrated PoC under active development**, not a
-production-ready or fully integrated student application.
+The repository is an **integrated PoC under active development**;
+FA1 assessment/PDF intake, FA3 live analytics, FA4 recommendations,
+autonomous missed-session recovery, production authentication and
+public cloud deployment remain unfinished or unverified.
 
 ### Milestone progress
 
@@ -63,8 +65,9 @@ production-ready or fully integrated student application.
 | M2–M4 — Deterministic scheduling and API foundations     | Implemented at PoC scope           |
 | M6 — Frontend/backend demonstration planning integration | Implemented                        |
 | M7 — PostgreSQL persistence and authenticated APIs       | Implemented and integration-tested |
-| M8 — React persistent planning integration               | In progress                        |
-| Local development setup and documentation                | In progress                        |
+| M8 — React persistent planning integration               | **Merged into `develop` (PR #9)**    |
+| Local development setup and documentation                | Implemented locally; teammate validation ongoing |
+| M9 — Adaptive recovery workflows                        | Planned / not yet implemented      |
 | Production authentication and public cloud deployment    | Not implemented                    |
 
 The milestone descriptions above refer to repository
@@ -143,10 +146,14 @@ microservices.
 - [ADR-002 — Digital Paper UI](docs/architecture/ADR-002-digital-paper-ui.md)
 - [Model-to-Code Traceability](docs/architecture/model-traceability.md)
 - [Priority Policy](docs/architecture/m3-priority-policy.md)
-- [Architecture Diagram Reference](docs/architecture/diagrams/software-system-architecture.puml)
+- [TimeWise architecture overview PNG](docs/TimeWise%20System%20Architecture%20Diagram.png)
+- [Architectural Release team handoff](docs/team/TimeWise_Architectural_Release_Team_Handoff.md)
 
-The PlantUML diagrams are supporting development references.
-They do not replace the team's graded Visual Paradigm models.
+The architecture PNG is an illustrative implementation-and-roadmap
+overview, **not** the authoritative Visual Paradigm Software System
+Architecture or Deployment Model. Planned FA1/FA3/FA4 elements must
+not be mistaken for running services. The formal Visual Paradigm
+model remains authoritative for the graded UML deliverables.
 
 Architectural decisions and diagrams must be reconciled with
 actual implementation and team review before being described
@@ -177,8 +184,10 @@ TimeWise-PoC/
 |
 |-- docs/
 |   |-- architecture/        # Architecture decisions and references
+|   |-- team/                # Architectural Release handoff / owners
 |   |-- inception-reference/ # Historical prototype references
-|   `-- setup/               # Team installation and troubleshooting
+|   |-- setup/               # Team installation and troubleshooting
+|   `-- TimeWise System Architecture Diagram.png
 |
 |-- scripts/                 # Repository utilities
 |-- compose.yaml             # Local PostgreSQL service definition
@@ -300,18 +309,18 @@ For setup errors, see the
 | Method | Endpoint                           | Purpose                                        |
 | ------ | ---------------------------------- | ---------------------------------------------- |
 | PUT    | `/api/v1/planning/plans/{plan_id}` | Generate or regenerate a persistent study plan |
-| GET    | `/api/v1/planning/plans/{plan_id}` | Retrieve the saved study plan                  |
+| GET    | `/api/v1/planning/plans/{plan_id}` | Retrieve the saved plan and original explanations |
+| GET    | `/api/v1/planning/plans/latest` | Retrieve the latest saved student-owned plan (404 when none exists) |
 
-The demonstrated planning response and persistent planning
-response are intentionally different at this stage.
-
-The demonstration API returns priorities, explanations,
-allocations and study blocks.
-
-The persistent planning API returns the saved plan ID,
-study blocks and total scheduled minutes. The detailed
-priority explanations are not yet included in its
-persisted HTTP response.
+The demonstration API accepts request-supplied inputs and returns
+priorities, explanations, allocations, and study blocks without saving.
+The persistent API instead loads **saved student-owned inputs** and
+stores a versioned explanation/allocation snapshot alongside study
+blocks. Its response includes `plan_id`, `blocks`,
+`total_scheduled_minutes`, `evaluated_at`, `priorities`, `allocations`,
+and `explanation_available`. Historical legacy plans may legitimately
+report `explanation_available=false`; do not reconstruct their old
+scores from newer inputs.
 
 The persistent APIs require authenticated student identity.
 They do not trust a client-supplied student ID.
@@ -370,13 +379,15 @@ npm --prefix frontend run build
 
 ### Latest reported development verification
 
-As of November 8, 2026:
+As of November 9, 2026, following M8 PR #9:
 
-- Standard backend suite: 279 passed, 12 skipped.
-- PostgreSQL scheduling HTTP integration test: 1 passed.
-- React/Vite production build: passed.
-- Authenticated Vite proxy to FastAPI/PostgreSQL: passed (HTTP 200, valid JSON).
-- Direct unauthenticated course API request: rejected (HTTP 401).
+- Standard backend regression: **292 passed, 12 skipped** (database-gated tests were not enabled in this run).
+- S21.12S real PostgreSQL HTTP workflow: **passed with full outer-transaction rollback** and fresh-connection record preservation in the approved existing local database.
+- React/Vite production build: **passed**.
+- Chromium Playwright regression: **22 passed, 2 skipped** (legacy `@live` cases).
+- Live React → FastAPI → PostgreSQL generation: **passed** for one development-student plan (two 60-minute blocks; 120 minutes total).
+- `GET /plans/latest`, `GET /plans/{plan_id}`, and F5 browser recovery: **passed**, preserving the saved explanation snapshot.
+- M8 backend and frontend changes merged through GitHub **PR #9** at `develop` commit `7a45b86`.
 
 These are local development results, not a claim that
 continuous integration or all teammate operating systems
@@ -390,9 +401,10 @@ further integration:
 - Production authentication and authorization infrastructure.
 - Real PDF upload, extraction and confirmed assessment intake
   through the current React interface.
-- Full React integration with the persistent scheduling APIs.
-- Persisted priority explanations and allocation details
-  through the persistent planning response.
+- Automatic missed-session detection, guided recovery actions,
+  manual study-block adjustment and study-plan acceptance; the
+  working regenerate-same-ID flow is the foundation, not all of M9.
+- Full live multi-user browser acceptance and cloud security testing.
 - Complete FA3 analytics backed by live student data.
 - Complete FA4 personalization and recommendation integration.
 - Public cloud deployment and operational verification.

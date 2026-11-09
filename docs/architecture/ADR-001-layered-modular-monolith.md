@@ -261,3 +261,22 @@ mapping and outstanding integration items.
 alternatives and verification criteria are preserved above.
 This implementation update records subsequent evidence
 without retroactively changing the original decision.
+
+---
+
+## Implementation evidence update — November 9, 2026 (PR #9)
+
+The code implements the proposed layered modular-monolith structure
+for the integrated FA2 planning slice. The API/application/domain/
+infrastructure boundaries and PostgreSQL repositories are exercised
+by the M8 tests and live browser workflow. M8 merged into `develop`
+at `7a45b86` (PR #9), including persistent explanation snapshots,
+React generation/recovery, and an illustrative architecture PNG at
+`docs/TimeWise System Architecture Diagram.png`.
+
+This **does not change this ADR's Proposed approval status** or
+assert that the VPository Software System Architecture, structural
+overviews, sequence diagrams, or deployment model have received
+formal team/professor acceptance. FA1 assessment/PDF intake, FA3
+live analytics, FA4 recommendations, and cloud deployment remain
+unimplemented or unverified as complete end-to-end features.
