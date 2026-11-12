@@ -272,7 +272,7 @@ infrastructure boundaries and PostgreSQL repositories are exercised
 by the M8 tests and live browser workflow. M8 merged into `develop`
 at `7a45b86` (PR #9), including persistent explanation snapshots,
 React generation/recovery, and an illustrative architecture PNG at
-`docs/TimeWise System Architecture Diagram.png`.
+`docs/TimeWise System Architecture Diagram V1.png`.
 
 This **does not change this ADR's Proposed approval status** or
 assert that the VPository Software System Architecture, structural
@@ -280,3 +280,43 @@ overviews, sequence diagrams, or deployment model have received
 formal team/professor acceptance. FA1 assessment/PDF intake, FA3
 live analytics, FA4 recommendations, and cloud deployment remain
 unimplemented or unverified as complete end-to-end features.
+
+
+---
+
+## Implementation evidence update — November 12, 2026 (S22–S24)
+
+The shared `develop` branch reached merge commit `7d92579` after
+PR #13, containing S22 (PR #11), S23 (PR #12), and S24 (PR #13).
+This records **implementation evidence** without changing the original
+ADR's *Proposed* status or claiming formal VPository acceptance.
+
+- **S22 — Database lifecycle:** `DatabaseEngineManager` owns an
+  application-scoped lazy SQLAlchemy engine, providing per-request sessions
+  and disposing of pooled connections at application shutdown. Pool sizing
+  and replica capacity remain unmeasured.
+- **S23 — Persistent planning concurrency:** PostgreSQL row locking on the
+  existing student row serializes overlapping plan-generation transactions
+  for the same student. It does not serialize unrelated input updates.
+- **S24 — Shared security:** `get_current_student_id()` supports explicit
+  local-demo authentication and backend `staging`/`production` OIDC token
+  verification. `oidc_tokens.py` validates appropriately profiled JWT access
+  tokens; `external_identities` maps trusted `(issuer, subject)` to an
+  internal student UUID through lookup-only SQLAlchemy persistence.
+  Migration `61bb8a94db37` was validated on isolated PostgreSQL
+  `timewise_s23_test` but **not** applied to the protected `timewise_dev`.
+- **Demo route:** The unauthenticated planning demonstration endpoint is
+  mounted only in explicitly configured local-demo development.
+
+**Verification:** S24 final local backend regression reported **354 passed,
+14 skipped**, with 66 focused security tests passed and one dedicated
+PostgreSQL identity test passed. This is not proof of a live OIDC provider,
+frontend login, public hosting, horizontal scaling, or completed FA1/FA3/FA4.
+
+**Diagram reconciliation:** Keep FA1–FA4 within the modular monolith; show
+backend JWT verification and identity mapping as shared cross-cutting
+application/infrastructure components, not a completed standalone login
+service. Do not depict database row locking as a separate network service.
+The updated illustrative overview is `docs/TimeWise Software System
+Architecture V2.png`; the earlier M8 version remains available as V1.
+Review the authoritative Visual Paradigm models separately.

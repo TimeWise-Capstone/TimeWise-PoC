@@ -1,8 +1,8 @@
 # TimeWise — Architectural Release Model-to-Code Traceability
 
 **Project:** TimeWise | INFO 49635
-**Reviewed:** November 9, 2026 (post-M8 merge)
-**Reference implementation:** `develop` at `7a45b86` (PR #9); source-based sections originally reviewed at `e5f661a`
+**Reviewed:** November 12, 2026 (post-S24 merge)
+**Reference implementation:** `develop` at `7d92579` (PR #13), retaining historical M8 source evidence at `7a45b86`
 **Status:** Working traceability baseline; subject to team and Visual Paradigm review
 
 ## 1. Purpose and authoritative models
@@ -77,9 +77,9 @@ the corresponding diagram responsibilities.
 | FA2 persistent study plans      | FA2 planning interaction                             | `backend/app/api/v1/persistent_planning.py`, `backend/app/application/planning/persistent_planning.py`, `backend/app/application/planning/planning_snapshot.py`           | Backend + React integrated, PostgreSQL and F5 recovery verified (PR #9)       |
 | FA3 experience and analytics    | FA3 structural overview                              | `frontend/src/pages/Dashboard.jsx`, `frontend/src/pages/MainDashboard.jsx`                                                                                              | Prototype UI; live analytics integration pending                              |
 | FA4 recommendations             | FA4 structural overview                              | `frontend/src/pages/ResourceRequest.jsx`                                                                                                                                | Prototype UI; recommendation service integration pending                      |
-| Student authentication boundary | Shared application/infrastructure architecture       | `backend/app/api/v1/auth.py`, `backend/app/infrastructure/models/student.py`                                                                                            | Development-only authentication implemented                                   |
+| Student authentication boundary | Shared application/infrastructure architecture | `backend/app/api/v1/auth.py`, `backend/app/security/oidc_tokens.py`, `backend/app/security/oidc_runtime.py`, `backend/app/infrastructure/repositories/external_identity_repository.py` | Local demo and backend OIDC/token verification integrated (S24); real IdP and browser login remain pending |
 | PostgreSQL persistence          | Infrastructure structural overview                   | `backend/app/infrastructure/models/`, `backend/app/infrastructure/repositories/`                                                                                        | Implemented                                                                   |
-| Database migrations             | Deployment and persistence model                     | `backend/migrations/`, `backend/alembic.ini`                                                                                                                            | Implemented and tested                                                        |
+| Database migrations             | Deployment and persistence model                     | `backend/migrations/`, `backend/alembic.ini`                                                                                                                            | Implemented; S24 migration validated in isolated PostgreSQL, not yet in `timewise_dev` |
 | Development deployment          | Deployment Model                                     | `compose.yaml`, `.env.example`, `frontend/vite.config.js`                                                                                                               | Local browser/Vite, FastAPI, PostgreSQL startup and auth proxy verified       |
 
 The implementation paths describe actual repository locations.
@@ -312,12 +312,14 @@ The tracked Alembic migrations establish these tables:
 - `commitments`
 - `study_plans`
 - `study_blocks`
+- `external_identities` (S24 identity mapping; migration not yet applied to `timewise_dev`)
 
 Migration evidence:
 
 - `backend/migrations/versions/ef9fd4944a4f_create_initial_academic_tables.py`
 - `backend/migrations/versions/9dcaa9d51f03_add_fa2_scheduling_persistence_tables.py`
 - `backend/migrations/versions/fd390b61a824_add_study_plan_result_snapshot.py`
+- `backend/migrations/versions/61bb8a94db37_add_external_identity_mapping.py`
 
 Infrastructure evidence:
 
@@ -328,17 +330,23 @@ Infrastructure evidence:
 
 ### Authentication and ownership
 
-`backend/app/api/v1/auth.py` accepts a configured bearer token
-only when development authentication is explicitly enabled.
+`backend/app/api/v1/auth.py` preserves the configured local-demo bearer token
+only in `development` + `local-demo`. In `staging`/`production` + `oidc`,
+it verifies trusted JWT access tokens and resolves a registered external
+`(issuer, subject)` through `external_identities` to the existing student UUID.
+Unsupported combinations fail closed; unknown identities are denied without
+self-provisioning. Protected APIs continue student-scoped data access.
 
-The student identity comes from the verified local-demo
-configuration, not from a client-provided student ID.
+The verifier and database mapping are implemented and tested, but no real
+identity provider, frontend PKCE flow, account-linking/provisioning service,
+or public deployment has been integrated. The unauthenticated demonstration
+planning route is registered only with explicit local-demo settings.
 
-Persistent API routes and repositories restrict access to
-student-owned academic records and study plans.
-
-This is development authentication, not production user
-registration, login or identity-provider integration.
+**Shared infrastructure (S22/S23):** `DatabaseEngineManager` provides lazy,
+application-scoped pooled engine ownership with per-request sessions and
+shutdown disposal. PostgreSQL row locking serializes overlapping plan
+generation for the same student; it does not lock all other academic input
+mutations or prove horizontal load capacity.
 
 ## 9. Deployment Model traceability
 
@@ -398,7 +406,7 @@ verified running environment.
 
 ## 10. Verification evidence
 
-The latest reported development checks, as of November 9 after PR #9:
+Historical M8 checks reported November 9 after PR #9:
 
 | Verification | Result and scope |
 | --- | --- |
@@ -418,8 +426,21 @@ for the existing development student.
 
 Skipped PostgreSQL tests are not treated as passed tests.
 
-The verification results above describe reported development
-checks, not formal team acceptance or grading approval.
+**S22–S24 additions, verified November 12:**
+
+| Verification | Result and scope |
+| --- | --- |
+| S22 backend | 297 passed, 12 skipped; PostgreSQL read-only lifecycle checks passed |
+| S23 backend | 298 passed, 13 skipped; dedicated isolated PostgreSQL locking test passed |
+| S24 focused security tests | 66 passed |
+| S24 full backend regression | 354 passed, 14 skipped; one nonblocking deprecation warning |
+| S24 identity mapping PostgreSQL | One dedicated integration test passed against `timewise_s23_test`; transaction rolled back |
+| S24 migration | `61bb8a94db37` applied and verified on `timewise_s23_test`, **not** `timewise_dev` |
+| Integrated source | PRs #11, #12 and #13 included in `develop` at `7d92579` |
+| Live IdP / public deployment | Not performed |
+
+The verification results describe reported development checks,
+not formal team acceptance or grading approval.
 
 ## 11. Open integration and modeling items
 
@@ -440,6 +461,13 @@ checks, not formal team acceptance or grading approval.
 - [ ] Validate the formal Deployment Model against the
       actual local runtime topology.
 - [ ] Complete team review and VPository commits.
+- [x] Refresh the illustrative architecture overview for S22 database
+      lifecycle, S23 planning concurrency and S24 authentication; see
+      `docs/TimeWise Software System Architecture V2.png`.
+- [ ] Reconcile authoritative VPository architecture/deployment models with
+      S22-S24 implementation and obtain team review.
+- [ ] Establish live OIDC integration, trusted account provisioning,
+      frontend PKCE login and a reviewed deployment migration before public use.
 - [ ] Record outstanding integration and architectural risks.
 - [ ] Verify the teammate setup instructions from a fresh
       development environment.
@@ -457,7 +485,7 @@ Relevant local architecture references:
 - `ADR-001-layered-modular-monolith.md`
 - `ADR-002-digital-paper-ui.md`
 - `m3-priority-policy.md`
-- `docs/TimeWise System Architecture Diagram.png` (illustrative overview)
+- `docs/TimeWise Software System Architecture V2.png` (current illustrative overview)
 - `docs/team/TimeWise_Architectural_Release_Team_Handoff.md`
 
 Historical PlantUML sketches, where retained, are supporting

@@ -2,14 +2,28 @@
 
 **Project:** INFO 49635 — TimeWise Capstone / `TimeWise-PoC`
 **For:** Marcel (FA1), Nawaf (FA2), Rowan (FA3), Zain (FA4)
-**Prepared:** November 9, 2026
+**Prepared:** November 9, 2026; **updated shared-infrastructure checkpoint:** November 12, 2026 (S24/PR #13)
 **Purpose:** Assign clear, non-overlapping implementation, integration, modeling, testing, and reporting responsibilities for the Architectural Release.
 
 > **Read this first.** This is an actionable *team coordination proposal* based on the latest shared source dump and verified development logs—not a replacement for the professor's rubric, approved scope, Jira assignments, or the authoritative Visual Paradigm model. Owners should confirm priorities, issue assignments, and the submission date at the next team check-in. **Do not mark work “Done” based only on this document.**
 
-## Current delivery checkpoint — November 9, 2026 (post-M8 merge)
+## Current delivery checkpoint — November 12, 2026 (post-S24 merge)
 
-**Current shared baseline:** PR **#9** (`feature/m8-react-persistent-integration`) was merged into `develop`; local/remote `develop` were synchronized at merge commit **`7a45b86`**. The shared implementation is the **single TimeWise-PoC repository**, not a separate copy of any FA. The architecture PNG is at `docs/TimeWise System Architecture Diagram.png` and is an *illustrative system overview*, not a replacement for the authoritative Visual Paradigm software architecture or deployment diagrams.
+**Latest shared source status:** `develop` synchronized at `7d92579`
+(PR #13). S22 app-scoped SQLAlchemy engine/session lifecycle (PR #11),
+S23 same-student PostgreSQL plan-generation locking (PR #12), and S24
+backend provider-neutral JWT verification, external-identity mapping,
+authentication-dependency integration and demo-route hardening (PR #13)
+are merged. S24 regression: **354 passed, 14 skipped**; focused security:
+**66 passed**; isolated PostgreSQL identity integration: **one passed**.
+The S24 migration `61bb8a94db37` was applied to `timewise_s23_test`,
+**not** to the protected `timewise_dev`. Live IdP setup, browser PKCE
+login, secure account provisioning and public deployment are still pending.
+
+The November 9 M8 checkpoint retained immediately below is historical
+evidence, not the current Git baseline.
+
+**Historical M8 shared baseline:** PR **#9** (`feature/m8-react-persistent-integration`) was merged into `develop`; local/remote `develop` were synchronized at merge commit **`7a45b86`**. The shared implementation is the **single TimeWise-PoC repository**, not a separate copy of any FA. The historical M8 image is retained at `docs/TimeWise System Architecture Diagram V1.png` and is an *illustrative system overview*, not a replacement for the authoritative Visual Paradigm software architecture or deployment diagrams.
 
 **Verified FA2 integration evidence:** Backend checkpoint `ec4ae8c` added persisted result/explanation snapshots; frontend checkpoint `6e31677` connected React generation/recovery and unsaved-input protection; documentation checkpoint `aab715d` added the diagram. Local backend regression: **292 passed, 12 skipped** (PostgreSQL-specific tests disabled for that run). Frontend Playwright: **22 passed, 2 skipped** (two legacy `@live` tests). S21.12S completed a **rollback-only HTTP verification against the approved existing local PostgreSQL database**, preserving its prior records; this was not a separate disposable test database. On November 9, the real React app successfully generated and persisted a 120-minute, two-block plan for a development student and recovered it after browser refresh (F5). Do not present this single local run as a production deployment or exhaustive multi-user browser acceptance test.
 
@@ -43,12 +57,17 @@ Our minimum demonstrable student journey should be:
 
 ## 2. Verified implementation baseline (avoid duplicate work)
 
-**Source basis:** Original pre-M8 handoff reviewed `full_src_dump_2026-11-09_00-03-50.txt` (164 files; HEAD `a6b2a36`). A later 167-file dump (2026-11-09 00:59 local) includes the S21.12S implementation; the completed M8 commits, merge and test results are supported by reported local verification logs. Current baseline is `develop` at `7a45b86` after PR #9. Teammates must check the latest Git history for subsequent changes.
+**Historical source basis:** Original pre-M8 handoff reviewed `full_src_dump_2026-11-09_00-03-50.txt` (164 files; HEAD `a6b2a36`). A later 167-file dump (2026-11-09 00:59 local) includes the S21.12S implementation; the completed M8 commits, merge and test results are supported by reported local verification logs. Current merged baseline is `develop` at **`7d92579`** after PR #13.
+The M8 status table below is retained as historical feature evidence;
+S22–S24 shared infrastructure and authentication updates supersede its
+older database/authentication status. Teammates should check Git history.
 
 | Capability | Evidence/status as of handoff | Do not misrepresent |
 |---|---|---|
 | Shared React app, navigation and UI | Existing `frontend/src/` pages and layout | Some screens remain prototypes |
-| Local FastAPI + PostgreSQL | Backend layers, SQLAlchemy, Alembic and working setup instructions | Local-demo authentication is **not** production auth |
+| Local FastAPI + PostgreSQL | Backend layers, SQLAlchemy, Alembic; S22 shared engine/session lifecycle and S23 PostgreSQL row locking merged | No autoscaling or public deployment verified |
+| S24 shared backend authentication | Strict access-token validation, read-only `external_identities` mapping and `get_current_student_id()` integration (PR #13) | Local-demo remains development-only; real IdP login/provisioning not configured |
+| S24 demo endpoint restriction | Unauthenticated demo route is registered only in explicit local-demo development | Do not use as a public API |
 | Course persistence | `GET/PUT /api/v1/courses` and `AcademicIntake.jsx` course API integration | Assessment state in that page is still session-only |
 | FA2 task, availability, commitment persistence | Authenticated scheduling-input endpoints and `TaskPriority.jsx` save/load | Unsaved edited fields must not be treated as saved input |
 | FA2 deterministic scheduling | Priority factors, available capacity, confirmed commitments, feasible allocations | Not yet complete user-facing adaptive recovery |
@@ -209,6 +228,24 @@ Authorization: Bearer <development token>
 ```
 
 This request uses **saved** academic tasks, availability and commitments from PostgreSQL. The current API response is not intended to be fabricated from frontend form data. Keep the bearer token in the local development proxy/environment, **never in committed React source**.
+
+### Shared authentication and data-integration contract (S24)
+
+All FA endpoints handling student records should continue depending on
+`get_current_student_id()` and checking student ownership in each query.
+Do not parse JWTs inside feature modules, infer authorization from an
+external subject string, or accept a client-supplied internal student UUID.
+The production backend verifies trusted access tokens and resolves an
+**already provisioned** external identity to `students.id`. It does not
+provide a user-facing login, sign-up, account-linking or cloud deployment.
+New installations must run reviewed Alembic migrations; do **not** use
+`timewise_dev` as a disposable integration test database.
+
+The current illustrative overview is `docs/TimeWise Software System
+Architecture V2.png`, updated for S22–S24. The M8-era image is archived as
+`docs/TimeWise System Architecture Diagram V1.png`. The original Visual
+Paradigm architecture and deployment diagrams remain authoritative and
+require separate S22–S24 consistency review.
 
 ### Shared technical rules
 

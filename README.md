@@ -23,7 +23,7 @@ infrastructure.
 
 ## 1. Project Status
 
-**Last reviewed: November 9, 2026 (post-M8 merge, PR #9)**
+**Last reviewed: November 12, 2026 (S24 merged; `develop` at `7d92579`, PR #13)**
 
 TimeWise has progressed beyond its original frontend-only
 Inception prototype.
@@ -38,6 +38,9 @@ The current backend implements:
 - Persistent study-plan generation and regeneration
 - PostgreSQL-backed study-plan retrieval
 - Student ownership checks
+- App-scoped database engine/session lifecycle (S22) and same-student PostgreSQL plan-generation serialization (S23)
+- Provider-neutral backend JWT access-token verification and lookup-only external-to-internal student identity mapping (S24)
+- Local-demo-only registration of the unauthenticated planning demonstration endpoint (S24)
 - Automated domain, API, and database integration tests
 
 These capabilities have been verified through backend tests,
@@ -48,13 +51,17 @@ including a real PostgreSQL HTTP integration workflow.
 The Digital Paper Study Plan page saves scheduling inputs, generates
 and regenerates plans through the persistent API, restores the latest
 saved plan and original explanations after refresh, and blocks
-generation when inputs are unsaved or recovery has failed. The demo
-endpoint remains available separately for isolated demonstrations.
+generation when inputs are unsaved or recovery has failed. The unauthenticated demo
+endpoint is registered **only** with `TIMEWISE_ENVIRONMENT=development` and
+`TIMEWISE_AUTH_MODE=local-demo`; it is absent in staging, production, and
+unconfigured environments.
 
 The repository is an **integrated PoC under active development**;
 FA1 assessment/PDF intake, FA3 live analytics, FA4 recommendations,
-autonomous missed-session recovery, production authentication and
-public cloud deployment remain unfinished or unverified.
+autonomous missed-session recovery, **live identity-provider setup, frontend
+login, trusted account provisioning**, and public cloud deployment remain
+unfinished or unverified. S24 implements the **backend authentication
+foundation**, not a deployable production sign-in experience.
 
 ### Milestone progress
 
@@ -66,9 +73,12 @@ public cloud deployment remain unfinished or unverified.
 | M6 — Frontend/backend demonstration planning integration | Implemented                        |
 | M7 — PostgreSQL persistence and authenticated APIs       | Implemented and integration-tested |
 | M8 — React persistent planning integration               | **Merged into `develop` (PR #9)**    |
+| S22 — App-scoped SQLAlchemy engine/session lifecycle      | **Merged (PR #11)**                 |
+| S23 — PostgreSQL same-student plan-generation locking     | **Merged (PR #12)**                 |
+| S24 — Provider-neutral backend authentication foundation  | **Merged (PR #13)**; no live IdP   |
 | Local development setup and documentation                | Implemented locally; teammate validation ongoing |
 | M9 — Adaptive recovery workflows                        | Planned / not yet implemented      |
-| Production authentication and public cloud deployment    | Not implemented                    |
+| Production frontend login, account provisioning and public cloud deployment | Planned / not implemented |
 
 The milestone descriptions above refer to repository
 development work, not formal approval of any graded
@@ -125,6 +135,8 @@ The current code is organized around these boundaries:
    development authentication.
 3. **Application services:** Planning orchestration and
    persistence-facing application workflows.
+   Shared student authentication is exposed via the FastAPI dependency
+   and backed by security and infrastructure components.
 4. **Domain:** Academic rules, priorities, availability,
    commitments, study capacity and allocation.
 5. **Infrastructure:** SQLAlchemy repositories, PostgreSQL
@@ -146,7 +158,9 @@ microservices.
 - [ADR-002 — Digital Paper UI](docs/architecture/ADR-002-digital-paper-ui.md)
 - [Model-to-Code Traceability](docs/architecture/model-traceability.md)
 - [Priority Policy](docs/architecture/m3-priority-policy.md)
-- [TimeWise architecture overview PNG](docs/TimeWise%20System%20Architecture%20Diagram.png)
+- [Current architecture overview (V2)](docs/TimeWise%20Software%20System%20Architecture%20V2.png)
+- [Previous architecture overview (V1)](docs/TimeWise%20System%20Architecture%20Diagram%20V1.png)
+- [S24.6 shared authentication integration](docs/architecture/S24.6-production-auth-integration.md)
 - [Architectural Release team handoff](docs/team/TimeWise_Architectural_Release_Team_Handoff.md)
 
 The architecture PNG is an illustrative implementation-and-roadmap
@@ -169,7 +183,8 @@ TimeWise-PoC/
 |   |   |-- api/v1/           # HTTP endpoints and schemas
 |   |   |-- application/      # Application services and ports
 |   |   |-- domain/           # Academic and scheduling rules
-|   |   `-- infrastructure/   # SQLAlchemy models and repositories
+|   |   |-- infrastructure/   # SQLAlchemy models and repositories
+|   `-- security/         # Provider-neutral JWT verification
 |   |-- migrations/          # Alembic migrations
 |   |-- tests/               # Backend automated tests
 |   `-- requirements.txt
@@ -187,7 +202,8 @@ TimeWise-PoC/
 |   |-- team/                # Architectural Release handoff / owners
 |   |-- inception-reference/ # Historical prototype references
 |   |-- setup/               # Team installation and troubleshooting
-|   `-- TimeWise System Architecture Diagram.png
+|   |-- TimeWise System Architecture Diagram V1.png
+|   `-- TimeWise Software System Architecture V2.png
 |
 |-- scripts/                 # Repository utilities
 |-- compose.yaml             # Local PostgreSQL service definition
@@ -283,7 +299,7 @@ For setup errors, see the
 | Method | Endpoint                         | Purpose                                             |
 | ------ | -------------------------------- | --------------------------------------------------- |
 | GET    | `/api/v1/health`                 | API health status                                   |
-| POST   | `/api/v1/demo/planning/generate` | Explainable, nonpersistent scheduling demonstration |
+| POST   | `/api/v1/demo/planning/generate` | **Local-demo mode only**; nonpersistent scheduling demonstration |
 
 ### Authenticated academic courses
 
@@ -325,10 +341,20 @@ scores from newer inputs.
 The persistent APIs require authenticated student identity.
 They do not trust a client-supplied student ID.
 
-## 8. Development Authentication
+## 8. Authentication Modes
 
-TimeWise currently supports a development-only bearer-token
-mode for local testing.
+TimeWise supports two distinct backend modes:
+
+- **Local development:** Configured `development` + `local-demo` bearer
+  authentication using an existing demo student UUID.
+- **Backend OIDC foundation:** `staging`/`production` + `oidc` verifies
+  appropriately profiled RS256 access tokens against trusted configuration
+  and resolves `(issuer, subject)` through the `external_identities` table.
+  A missing mapping is denied; no automatic student provisioning occurs.
+
+The production frontend sign-in flow and real provider deployment are
+**not implemented**. This backend foundation is not an operational
+public sign-in service.
 
 Required settings include:
 
@@ -347,8 +373,16 @@ The token must remain outside React browser source code and
 must never be stored in a `VITE_` environment variable.
 
 This setup is intended only for development on the local
-computer. It is not production login, multiuser
-authentication or a public deployment security solution.
+computer. It is not production login or a public deployment security solution.
+
+Operator-supplied OIDC issuer, audience and JWKS URI are described in
+[the S24.6 integration guide](docs/architecture/S24.6-production-auth-integration.md);
+those values are **not** configured by a fresh local-demo installation.
+Production account provisioning, Authorization Code + PKCE frontend login,
+HTTPS, and a reviewed deployment migration remain separate requirements.
+The `external_identities` schema is introduced by Alembic revision
+`61bb8a94db37`, which must be applied to any intended deployment database
+before enabling production identity lookup.
 
 ## 9. Testing and Verification
 
@@ -379,7 +413,7 @@ npm --prefix frontend run build
 
 ### Latest reported development verification
 
-As of November 9, 2026, following M8 PR #9:
+The November 9 M8 checkpoint recorded:
 
 - Standard backend regression: **292 passed, 12 skipped** (database-gated tests were not enabled in this run).
 - S21.12S real PostgreSQL HTTP workflow: **passed with full outer-transaction rollback** and fresh-connection record preservation in the approved existing local database.
@@ -389,16 +423,27 @@ As of November 9, 2026, following M8 PR #9:
 - `GET /plans/latest`, `GET /plans/{plan_id}`, and F5 browser recovery: **passed**, preserving the saved explanation snapshot.
 - M8 backend and frontend changes merged through GitHub **PR #9** at `develop` commit `7a45b86`.
 
+**Newer S22–S24 verification (November 12, 2026):**
+
+- **S22:** 297 passed, 12 skipped; real PostgreSQL read-only verification passed.
+- **S23:** 298 passed, 13 skipped; isolated PostgreSQL concurrent-generation test passed.
+- **S24:** 66 focused security tests passed; full backend regression **354 passed, 14 skipped**, with one nonblocking Starlette/httpx warning.
+- **S24 database:** external identity migration `61bb8a94db37` and one rollback-only PostgreSQL mapping integration test passed against **`timewise_s23_test`**. Existing `timewise_dev` was **not migrated** during S24 verification.
+- S22, S23 and S24 were merged through PRs #11, #12 and #13; synchronized `develop` is `7d92579`.
+
 These are local development results, not a claim that
-continuous integration or all teammate operating systems
-have been verified.
+continuous integration, a real OIDC provider, public deployment, or all teammate
+operating systems have been verified.
 
 ## 10. Current Limitations
 
 The following capabilities remain incomplete or require
 further integration:
 
-- Production authentication and authorization infrastructure.
+- Production frontend login (Authorization Code + PKCE), real identity-provider
+  integration, trusted account provisioning, deployment-time migration,
+  and production security/operations verification. The S24 **backend**
+  token verifier, identity mapping and dependency integration are implemented.
 - Real PDF upload, extraction and confirmed assessment intake
   through the current React interface.
 - Automatic missed-session detection, guided recovery actions,
