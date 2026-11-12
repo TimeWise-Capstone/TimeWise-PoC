@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_student_id
@@ -20,7 +20,6 @@ from app.application.planning.planning_snapshot import build_planning_snapshot
 from app.application.planning.persistent_planning import (
     PersistentPlanningService,
 )
-from app.infrastructure.database import create_database_engine
 from app.infrastructure.models.student import StudentRecord
 from app.infrastructure.models.study_plan import StudyPlanRecord
 from app.infrastructure.repositories.scheduling_inputs_repository import (
@@ -37,22 +36,21 @@ router = APIRouter(
 )
 
 
-def get_db_session() -> Iterator[Session]:
-    """Provide a request-scoped database session."""
+def get_db_session(request: Request) -> Iterator[Session]:
+    """Provide a request-scoped session from the application's pool."""
 
     try:
-        engine = create_database_engine()
+        engine = request.app.state.database_engine_manager.get_engine()
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database is not configured.",
         ) from exc
 
-    try:
-        with Session(engine) as session:
-            yield session
-    finally:
-        engine.dispose()
+    # Session.close() returns its connection to the shared pool; the
+    # engine itself is disposed by the FastAPI lifespan on shutdown.
+    with Session(engine) as session:
+        yield session
 
 
 @router.put(

@@ -2,6 +2,7 @@
 """Database engine and session factory for TimeWise."""
 
 import os
+from threading import Lock
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
@@ -30,3 +31,30 @@ def create_session_factory(engine: Engine) -> sessionmaker[Session]:
         bind=engine,
         expire_on_commit=False,
     )
+
+
+class DatabaseEngineManager:
+    """Reuse one SQLAlchemy engine within one FastAPI application.
+
+    The engine is created on the first database request, so routes such
+    as /health do not require PostgreSQL to be configured at startup.
+    Each FastAPI worker has its own application and connection pool.
+    """
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._engine: Engine | None = None
+
+    def get_engine(self) -> Engine:
+        """Return the lazily initialized, thread-safe shared engine."""
+        with self._lock:
+            if self._engine is None:
+                self._engine = create_database_engine()
+            return self._engine
+
+    def dispose(self) -> None:
+        """Close the pool on application shutdown; allow safe repeat calls."""
+        with self._lock:
+            if self._engine is not None:
+                self._engine.dispose()
+                self._engine = None
