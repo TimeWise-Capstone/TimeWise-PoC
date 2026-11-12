@@ -445,8 +445,11 @@ Local-demo authentication is intentionally unavailable unless
 TIMEWISE_ENVIRONMENT=development and
 TIMEWISE_AUTH_MODE=local-demo.
 
-A production environment must use a real authentication
-implementation rather than bypassing this guard.
+The S24 backend accepts `staging` or `production` with
+`TIMEWISE_AUTH_MODE=oidc` only when the trusted OIDC configuration and
+identity store are available. A real identity provider, verified access
+tokens and provisioned external identity links are required; setting the
+mode alone does not provide a working login. Never bypass this guard.
 
 ## 13. Student record not found
 
@@ -681,3 +684,37 @@ Never share passwords, bearer tokens, .env contents,
 database dumps, or real student data.
 
 For additional setup guidance, see LOCAL_DEVELOPMENT.md.
+
+
+## 22. S24 external identity is valid but access is denied (HTTP 403)
+
+In OIDC mode, a correctly verified access token can receive
+`403 Student account is not provisioned.` when no approved
+`(issuer, subject)` record links it to an internal `students.id`.
+This is an intentional security boundary, not an instruction to
+accept a browser-supplied student UUID or bypass ownership checks.
+Provisioning and linking require a separately authorized, audited
+operator workflow; one is **not** implemented by S24.
+
+## 23. S24 production authentication unavailable (HTTP 503)
+
+Check (without exposing secrets) that the backend process has
+`TIMEWISE_ENVIRONMENT=staging` or `production`,
+`TIMEWISE_AUTH_MODE=oidc`, and valid configured
+`TIMEWISE_OIDC_ISSUER`, `TIMEWISE_OIDC_AUDIENCE`, and
+`TIMEWISE_OIDC_JWKS_URI`. The configured API audience and access-token
+format must match the actual provider; the strict verifier requires
+a supported RS256 RFC 9068-style access token. The selected database
+needs Alembic revision `61bb8a94db37` and an authorized external
+identity record for each provisioned student. Database failures can
+also return 503. Never test against or migrate a valuable database
+without review and backup. See
+`../architecture/S24.6-production-auth-integration.md`.
+
+## 24. Planning demo endpoint returns HTTP 404
+
+The unauthenticated demo endpoint is intentionally **not mounted**
+except when both `TIMEWISE_ENVIRONMENT=development` and
+`TIMEWISE_AUTH_MODE=local-demo` are set before application creation.
+A 404 in production, staging, or an unconfigured environment is
+expected. Do not expose this demo route publicly to work around it.

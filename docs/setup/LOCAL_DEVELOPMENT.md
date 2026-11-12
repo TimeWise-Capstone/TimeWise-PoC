@@ -14,6 +14,8 @@ The supported local development architecture is:
 - PostgreSQL 18 — database, Docker, port 5432
 - Alembic — database schema migrations
 - Local-demo bearer authentication — development only
+- S24 backend OIDC/JWT verifier and identity-mapping code (not a configured
+  frontend login or public deployment)
 
 React and FastAPI run on the host computer. PostgreSQL runs in
 Docker.
@@ -307,6 +309,12 @@ cd backend
 cd ..
 ```
 
+The current tracked migration head includes **`61bb8a94db37`**, which adds
+the lookup-only `external_identities` mapping table. A fresh installation
+using `alembic upgrade head` will apply it. On any existing database,
+back up and review the migration before upgrading; S24 integration testing
+**did not** migrate the protected existing `timewise_dev` database.
+
 Alembic applies the tracked database migrations.
 
 Run migrations after a fresh installation and when the repository
@@ -429,7 +437,9 @@ FastAPI and attaches the development-only bearer token when
 local-demo mode is configured.
 
 Never expose this development proxy publicly. Do not use this
-authentication mechanism in production.
+authentication mechanism in production. The unauthenticated
+`/api/v1/demo/planning/generate` route is registered **only** when
+`TIMEWISE_ENVIRONMENT=development` and `TIMEWISE_AUTH_MODE=local-demo`.
 
 ## 10. Verify application connectivity
 
@@ -495,7 +505,11 @@ cd ..
 ```
 
 PostgreSQL-dependent tests require an appropriately configured
-local test environment and TIMEWISE_PG_TESTS=1.
+local test environment and the relevant opt-in test switch. S23 uses
+`TIMEWISE_S23_PG_TESTS=1`; S24 uses `TIMEWISE_S24_PG_TESTS=1`.
+The S24 PostgreSQL identity test is guarded for the isolated
+`timewise_s23_test` database at Alembic revision `61bb8a94db37`.
+Never set these switches casually against `timewise_dev`.
 
 Do not enable PostgreSQL integration tests against a database
 containing data you need to preserve without reviewing their
@@ -539,12 +553,20 @@ metadata can report `explanation_available=false`.
 Since M8 PR #9, the React Study Plan page generates plans from
 *saved* academic inputs, retrieves the latest plan on load, and
 blocks generation while edits remain unsaved. The older stateless
-demo endpoint still exists for isolated testing. FA1 assessment/PDF
+demo endpoint is restricted to explicit local-demo applications.
+S22 adds reusable application-scoped SQLAlchemy engine lifecycle management;
+S23 serializes competing same-student PostgreSQL plan-generation requests.
+S24 supplies backend OIDC access-token verification and database-backed
+external identity resolution without a production frontend login or automatic
+account provisioning.
+FA1 assessment/PDF
 intake, FA3 live analytics, and FA4 recommendations remain incomplete;
 do not infer those are integrated simply because FA2 is working.
 
-PDF extraction, production authentication, and cloud deployment
-must not be represented as complete without separate verification.
+PDF extraction, a working production frontend login/identity-provider rollout,
+and cloud deployment must not be represented as complete without separate
+verification. For backend identity contract and operator requirements, see
+`docs/architecture/S24.6-production-auth-integration.md`.
 
 ## 13. Daily development workflow
 
