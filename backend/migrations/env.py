@@ -13,6 +13,7 @@ from app.infrastructure.models import (  # noqa: F401
     availability,
     commitment,
     course,
+    external_identity,
     student,
     study_block,
     study_plan,
