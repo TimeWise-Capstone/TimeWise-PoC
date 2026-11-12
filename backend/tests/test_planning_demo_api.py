@@ -2,13 +2,19 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api.v1.planning_schemas import PlanningResponse
-from app.main import app
+from app.main import create_app
 
 
-client = TestClient(app)
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("TIMEWISE_ENVIRONMENT", "development")
+    monkeypatch.setenv("TIMEWISE_AUTH_MODE", "local-demo")
+    with TestClient(create_app()) as test_client:
+        yield test_client
 
 ENDPOINT = "/api/v1/demo/planning/generate"
 NOW = datetime(2026, 11, 4, 9, tzinfo=timezone.utc)
@@ -61,7 +67,7 @@ def payload(
     }
 
 
-def test_endpoint_generates_real_study_plan():
+def test_endpoint_generates_real_study_plan(client):
     request = payload(
         tasks=[
             task(11, weight="25"),
@@ -109,7 +115,7 @@ def test_endpoint_generates_real_study_plan():
     )
 
 
-def test_repeated_requests_are_deterministic():
+def test_repeated_requests_are_deterministic(client):
     request = payload()
 
     first = client.post(ENDPOINT, json=request)
@@ -120,7 +126,7 @@ def test_repeated_requests_are_deterministic():
     assert first.json() == second.json()
 
 
-def test_empty_request_returns_empty_plan():
+def test_empty_request_returns_empty_plan(client):
     response = client.post(
         ENDPOINT,
         json=payload(tasks=[], availability=[]),
@@ -132,7 +138,7 @@ def test_empty_request_returns_empty_plan():
     assert response.json()["total_scheduled_minutes"] == 0
 
 
-def test_no_availability_reports_remaining_work():
+def test_no_availability_reports_remaining_work(client):
     response = client.post(
         ENDPOINT,
         json=payload(availability=[]),
@@ -146,7 +152,7 @@ def test_no_availability_reports_remaining_work():
     )
 
 
-def test_unconfirmed_commitment_does_not_block_study_time():
+def test_unconfirmed_commitment_does_not_block_study_time(client):
     response = client.post(
         ENDPOINT,
         json=payload(
@@ -171,7 +177,7 @@ def test_unconfirmed_commitment_does_not_block_study_time():
     assert response.json()["total_scheduled_minutes"] == 90
 
 
-def test_confirmed_commitment_blocks_study_time():
+def test_confirmed_commitment_blocks_study_time(client):
     response = client.post(
         ENDPOINT,
         json=payload(
@@ -197,7 +203,7 @@ def test_confirmed_commitment_blocks_study_time():
     assert response.json()["allocations"][0]["unallocated_minutes"] == 90
 
 
-def test_invalid_time_interval_returns_422():
+def test_invalid_time_interval_returns_422(client):
     request = payload()
     request["availability"][0]["interval"]["end_at"] = at(9)
 
@@ -206,7 +212,7 @@ def test_invalid_time_interval_returns_422():
     assert response.status_code == 422
 
 
-def test_naive_evaluation_time_returns_422():
+def test_naive_evaluation_time_returns_422(client):
     request = payload()
     request["evaluated_at"] = "2026-11-04T09:00:00"
 
@@ -215,7 +221,7 @@ def test_naive_evaluation_time_returns_422():
     assert response.status_code == 422
 
 
-def test_duplicate_task_ids_return_422():
+def test_duplicate_task_ids_return_422(client):
     request = payload(tasks=[task(10), task(10)])
 
     response = client.post(ENDPOINT, json=request)
@@ -223,7 +229,7 @@ def test_duplicate_task_ids_return_422():
     assert response.status_code == 422
 
 
-def test_invalid_assessment_weight_returns_422():
+def test_invalid_assessment_weight_returns_422(client):
     response = client.post(
         ENDPOINT,
         json=payload(tasks=[task(10, weight="101")]),
@@ -232,7 +238,7 @@ def test_invalid_assessment_weight_returns_422():
     assert response.status_code == 422
 
 
-def test_unexpected_request_fields_return_422():
+def test_unexpected_request_fields_return_422(client):
     request = payload()
     request["unknown_field"] = True
 
@@ -241,7 +247,7 @@ def test_unexpected_request_fields_return_422():
     assert response.status_code == 422
 
 
-def test_endpoint_appears_in_openapi():
+def test_endpoint_appears_in_openapi(client):
     response = client.get("/openapi.json")
 
     assert response.status_code == 200

@@ -1,9 +1,12 @@
+import os
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
 from app.infrastructure.database import DatabaseEngineManager
+from app.security.oidc_runtime import OIDCVerifierManager
 
 from app.api.v1.router import api_router
 from app.api.v1.planning_demo import router as planning_demo_router
@@ -31,7 +34,12 @@ def create_app() -> FastAPI:
         lifespan=_app_lifespan,
     )
     application.state.database_engine_manager = DatabaseEngineManager()
-    application.include_router(planning_demo_router)
+    application.state.oidc_verifier_manager = OIDCVerifierManager()
+    if (
+        os.environ.get("TIMEWISE_ENVIRONMENT") == "development"
+        and os.environ.get("TIMEWISE_AUTH_MODE") == "local-demo"
+    ):
+        application.include_router(planning_demo_router)
     application.include_router(persistent_planning_router)
     application.include_router(courses_router)
     application.include_router(scheduling_inputs_router)
