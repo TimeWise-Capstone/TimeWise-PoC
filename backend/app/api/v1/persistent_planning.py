@@ -6,6 +6,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_student_id
@@ -66,8 +67,17 @@ def generate_persistent_plan(
     """Generate or regenerate a plan using saved student data."""
 
     with session.begin():
-        # The authenticated identity must exist in PostgreSQL.
-        if session.get(StudentRecord, student_id) is None:
+        # Lock the student row before reading scheduling inputs or
+        # replacing any plan. PostgreSQL serializes concurrent generations
+        # for this student across independent FastAPI workers/instances.
+        # Locking the student (rather than an existing plan) also protects
+        # first-time generation, when the plan row does not yet exist.
+        locked_student_id = session.scalar(
+            select(StudentRecord.id)
+            .where(StudentRecord.id == student_id)
+            .with_for_update()
+        )
+        if locked_student_id is None:
             raise HTTPException(
                 status_code=404,
                 detail="Student record not found.",

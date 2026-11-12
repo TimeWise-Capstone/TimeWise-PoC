@@ -9,6 +9,7 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
 
 from app.api.v1 import persistent_planning
 from app.application.planning.planning_workflow import PlanningWorkflowResult
@@ -42,6 +43,7 @@ def api(monkeypatch):
     application.include_router(persistent_planning.router)
 
     session = MagicMock()
+    session.scalar.return_value = STUDENT
 
     def test_session():
         yield session
@@ -90,7 +92,7 @@ def test_put_rejects_client_supplied_student_id(api):
 
 def test_put_requires_existing_student(api):
     client, session = api
-    session.get.return_value = None
+    session.scalar.return_value = None
 
     response = client.put(
         PATH,
@@ -100,6 +102,35 @@ def test_put_requires_existing_student(api):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Student record not found."
+    session.get.assert_not_called()
+
+
+def test_put_locks_student_before_reading_plan(api):
+    client, session = api
+    order = []
+
+    def capture_lock(statement):
+        compiled = str(statement.compile(dialect=postgresql.dialect()))
+        assert "FOR UPDATE" in compiled
+        assert "FROM students" in compiled
+        assert "students.id" in compiled
+        assert list(statement.compile().params.values()) == [STUDENT]
+        order.append("student_lock")
+        return STUDENT
+
+    def read_plan(model, identifier):
+        assert model is StudyPlanRecord
+        assert identifier == PLAN
+        order.append("plan_read")
+        return SimpleNamespace(student_id=OTHER)
+
+    session.scalar.side_effect = capture_lock
+    session.get.side_effect = read_plan
+
+    response = client.put(PATH, headers=HEADERS, json=BODY)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Study plan not found."
+    assert order == ["student_lock", "plan_read"]
 
 
 def test_put_rejects_foreign_plan_id(api):
