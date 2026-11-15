@@ -54,6 +54,23 @@ class AssessmentService:
 
         return draft
 
+    def update_assessment(
+        self,
+        student_id: UUID,
+        assessment: Assessment,
+    ) -> Assessment:
+        existing = self._repository.get_for_student(student_id, assessment.id)
+
+        if existing is None or existing.course_id != assessment.course_id:
+            raise AssessmentNotFound("Assessment not found")
+
+        if existing.confirmed:
+            raise AssessmentAlreadyConfirmed("Confirmed assessments cannot be edited")
+
+        updated = replace(assessment, course_id=existing.course_id, confirmed=False)
+
+        return updated
+
     def confirm_assessment(
         self,
         student_id: UUID,
