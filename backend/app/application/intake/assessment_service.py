@@ -16,6 +16,16 @@ class CourseNotFound(LookupError):
 class AssessmentAlreadyConfirmed(ValueError):
     """A confirmed assessment can no longer be edited through intake"""
 
+_PLANNING_TASK_NAMESPACE = uuid5(
+    NAMESPACE_URL,
+    "https://timewise.local/fa1/assessment-planning-task",
+
+)
+
+def planning_task_id_for(assessment_id: UUID) -> UUID:
+    """Return the FA2 task id for a confirmed assessment."""
+
+    return uuid5(_PLANNING_TASK_NAMESPACE, str(assessment_id))
 
 class AssessmentService:
     """Coordinates FA1 assessment confirmation and planning access."""
