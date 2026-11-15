@@ -249,3 +249,30 @@ def test_confirm_unknown_is_404(api):
     client, _ = api
     response = client.post(_path(assessment_id=uuid4()) + "/confirm", headers=HEADERS)
     assert response.status_code == 404
+
+
+def test_delete_draft(api):
+    client, engine = api
+    assessment_id = uuid4()
+    client.put(_path(assessment_id=assessment_id), headers=HEADERS, json=BODY)
+
+    response = client.delete(_path(assessment_id=assessment_id), headers=HEADERS)
+
+    assert response.status_code == 204
+    assert client.get(_path(), headers=HEADERS).json() == []
+
+
+def test_cant_delete_confirmed(api):
+    client, _ = api
+    assessment_id = uuid4()
+    client.put(_path(assessment_id=assessment_id), headers=HEADERS, json=BODY)
+    client.post(_path(assessment_id=assessment_id) + "/confirm", headers=HEADERS)
+
+    response = client.delete(_path(assessment_id=assessment_id), headers=HEADERS)
+    assert response.status_code == 409
+
+
+def test_cant_delete_other_students_assessment(api):
+    client, _ = api
+    response = client.delete(_path(OTHER_COURSE, uuid4()), headers=HEADERS)
+    assert response.status_code == 404
