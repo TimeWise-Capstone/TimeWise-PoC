@@ -78,6 +78,28 @@ class SqlAlchemyAssessmentRepository:
 
         return tuple(self._to_domain(record) for record in records)
 
+    def list_for_course(
+        self,
+        student_id: UUID,
+        course_id: UUID,
+    ) -> tuple[Assessment, ...]:
+        statement=(
+            select(AssessmentRecord)
+            .join(
+                CourseRecord,
+                AssessmentRecord.course_id == CourseRecord.id,
+            )
+            .where(
+                CourseRecord.student_id == student_id,
+                AssessmentRecord.course_id == course_id,
+            )
+            .order_by(AssessmentRecord.due_at,AssessmentRecord.id)
+        )
+
+        records = self._session.scalars(statement).all()
+
+        return tuple(self._to_domain(record) for record in records)
+
     def save_for_student(
         self,
         student_id: UUID,
