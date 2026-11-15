@@ -42,3 +42,12 @@ class AssessmentRepository(Protocol):
             assessment: Assessment,
     ) -> None:
         ...
+
+    def delete_for_student(
+        self,
+        student_id: UUID,
+        assessment_id: UUID,
+    ) -> None:
+        ...
+
+    

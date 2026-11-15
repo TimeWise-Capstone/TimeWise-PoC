@@ -167,3 +167,27 @@ def confirm_assessment(
         **_to_response(confirmed).model_dump(),
         planning_task_id=task_id,
     )
+
+@router.delete("/{assessment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_assessment(
+    course_id: UUID,
+    assessment_id: UUID,
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> None:
+    with session.begin():
+        _ensure_owned_course(session, student_id, course_id)
+
+        repository = SqlAlchemyAssessmentRepository(session)
+        existing = repository.get_for_student(student_id, assessment_id)
+
+        if existing is None or existing.course_id != course_id:
+            raise _not_found("Assessment not found.")
+
+        try:
+            AssessmentService(repository).delete_assessment(student_id, assessment_id)
+        except AssessmentAlreadyConfirmed as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Confirmed assessments cannot be deleted.",
+            ) from exc

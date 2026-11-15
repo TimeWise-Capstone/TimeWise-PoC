@@ -71,6 +71,22 @@ class AssessmentService:
 
         return updated
 
+    def delete_assessment(
+        self,
+        student_id: UUID,
+        assessment_id: UUID,
+    ) -> None:
+        existing = self._repository.get_for_student(student_id, assessment_id)
+
+        if existing is None:
+            raise AssessmentNotFound("Assessment not found")
+
+        # confirmed ones already have a planning task linked to them
+        if existing.confirmed:
+            raise AssessmentAlreadyConfirmed("Confirmed assessments cannot be deleted")
+
+        self._repository.delete_for_student(student_id, assessment_id)
+
     def confirm_assessment(
         self,
         student_id: UUID,

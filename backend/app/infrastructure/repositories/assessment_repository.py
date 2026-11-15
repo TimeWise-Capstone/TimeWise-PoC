@@ -161,3 +161,18 @@ class SqlAlchemyAssessmentRepository:
         record.confirmed = assessment.confirmed
 
         self._session.flush()
+
+    def delete_for_student(
+        self,
+        student_id: UUID,
+        assessment_id: UUID,
+    ) -> None:
+        record = self._owned_record(student_id, assessment_id)
+
+        if record is None:
+            raise LookupError("Assessment does not exist or is not owned by the student.")
+
+        self._session.delete(record)
+        self._session.flush()
+
+    
