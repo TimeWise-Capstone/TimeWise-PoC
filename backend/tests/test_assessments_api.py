@@ -1,0 +1,251 @@
+"""Tests for the FA1 assessment endpoints (sqlite, no postgres)."""
+
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+# needed so create_all knows about all the foreign keys
+from app.infrastructure.models import (  # noqa: F401
+    academic_task,
+    assessment,
+    availability,
+    commitment,
+    course,
+    student,
+    study_block,
+    study_plan,
+)
+from app.api.v1 import assessments
+from app.application.intake.assessment_service import (
+    AssessmentService,
+    planning_task_id_for,
+)
+from app.application.planning.assessment_inputs import PlanningInputService
+from app.infrastructure.models.academic_task import AcademicTaskRecord
+from app.infrastructure.models.assessment import AssessmentRecord
+from app.infrastructure.models.course import CourseRecord
+from app.infrastructure.models.student import StudentRecord
+from app.infrastructure.orm_base import Base
+from app.infrastructure.repositories.assessment_repository import (
+    SqlAlchemyAssessmentRepository,
+)
+
+
+STUDENT = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+OTHER = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+COURSE = UUID("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
+OTHER_COURSE = UUID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+
+TOKEN = "test-only-" + ("A" * 40)
+HEADERS = {"Authorization": f"Bearer {TOKEN}"}
+
+BODY = {
+    "title": " Assignment 1 ",
+    "due_at": "2026-11-20T23:59:00-05:00",
+    "weight_percent": "15",
+    "estimated_effort_minutes": 240,
+    "difficulty": 3,
+}
+
+
+def _path(course_id=COURSE, assessment_id=None):
+    base = f"/api/v1/courses/{course_id}/assessments"
+    return base if assessment_id is None else f"{base}/{assessment_id}"
+
+
+def _restore_utc(target, *_args):
+    # sqlite loses the timezone, postgres doesnt
+    value = getattr(target, "due_at", None)
+    if value is not None and value.tzinfo is None:
+        target.due_at = value.replace(tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def api(monkeypatch):
+    monkeypatch.setenv("TIMEWISE_ENVIRONMENT", "development")
+    monkeypatch.setenv("TIMEWISE_AUTH_MODE", "local-demo")
+    monkeypatch.setenv("TIMEWISE_DEMO_TOKEN", TOKEN)
+    monkeypatch.setenv("TIMEWISE_DEMO_STUDENT_ID", str(STUDENT))
+
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+
+    for model in (AssessmentRecord, AcademicTaskRecord):
+        event.listen(model, "load", _restore_utc)
+        event.listen(model, "refresh", _restore_utc)
+
+    with Session(engine) as session, session.begin():
+        session.add_all([StudentRecord(id=STUDENT), StudentRecord(id=OTHER)])
+        session.flush()
+        session.add_all([
+            CourseRecord(id=COURSE, student_id=STUDENT, code="INFO49635",
+                         name="Capstone", term="Fall 2026"),
+            CourseRecord(id=OTHER_COURSE, student_id=OTHER, code="OTHER101",
+                         name="Other Student Course", term="Fall 2026"),
+        ])
+
+    app = FastAPI()
+    app.include_router(assessments.router)
+
+    def test_session():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[assessments.get_db_session] = test_session
+
+    try:
+        with TestClient(app) as client:
+            yield client, engine
+    finally:
+        for model in (AssessmentRecord, AcademicTaskRecord):
+            event.remove(model, "load", _restore_utc)
+            event.remove(model, "refresh", _restore_utc)
+        engine.dispose()
+
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", _path()),
+    ("PUT", _path(assessment_id=uuid4())),
+    ("POST", _path(assessment_id=uuid4()) + "/confirm"),
+])
+def test_routes_need_auth(api, method, path):
+    client, _ = api
+    response = client.request(method, path, json=BODY if method == "PUT" else None)
+    assert response.status_code == 401
+
+
+def test_create_and_list(api):
+    client, _ = api
+    assessment_id = uuid4()
+
+    created = client.put(_path(assessment_id=assessment_id), headers=HEADERS, json=BODY)
+
+    assert created.status_code == 200
+    assert created.json()["title"] == "Assignment 1"
+    assert created.json()["confirmed"] is False
+
+    listed = client.get(_path(), headers=HEADERS)
+    assert [a["id"] for a in listed.json()] == [str(assessment_id)]
+
+
+def test_cant_set_confirmed_directly(api):
+    client, _ = api
+    response = client.put(_path(assessment_id=uuid4()), headers=HEADERS,
+                          json={**BODY, "confirmed": True})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("change", [
+    {"weight_percent": "150"},
+    {"difficulty": 9},
+    {"estimated_effort_minutes": 0},
+    {"title": "   "},
+    {"due_at": "2026-11-20T23:59:00"},
+])
+def test_bad_values_rejected(api, change):
+    client, engine = api
+    response = client.put(_path(assessment_id=uuid4()), headers=HEADERS,
+                          json={**BODY, **change})
+
+    assert response.status_code == 422
+    with Session(engine) as session:
+        assert session.scalars(select(AssessmentRecord)).all() == []
+
+
+def test_other_students_course_is_404(api):
+    client, _ = api
+    assert client.get(_path(OTHER_COURSE), headers=HEADERS).status_code == 404
+    assert client.put(_path(OTHER_COURSE, uuid4()), headers=HEADERS,
+                      json=BODY).status_code == 404
+
+
+def test_cant_overwrite_other_students_assessment(api):
+    client, engine = api
+    foreign_id = uuid4()
+
+    with Session(engine) as session, session.begin():
+        session.add(AssessmentRecord(
+            id=foreign_id, course_id=OTHER_COURSE, title="Not yours",
+            due_at=datetime(2026, 11, 20, tzinfo=timezone.utc),
+            weight_percent=10, estimated_effort_minutes=60, difficulty=2,
+        ))
+
+    response = client.put(_path(assessment_id=foreign_id), headers=HEADERS, json=BODY)
+    assert response.status_code == 404
+
+    with Session(engine) as session:
+        assert session.get(AssessmentRecord, foreign_id).title == "Not yours"
+
+
+def test_draft_can_be_edited(api):
+    client, _ = api
+    assessment_id = uuid4()
+    client.put(_path(assessment_id=assessment_id), headers=HEADERS, json=BODY)
+
+    edited = client.put(_path(assessment_id=assessment_id), headers=HEADERS,
+                        json={**BODY, "title": "Assignment 1 (fixed)"})
+
+    assert edited.status_code == 200
+    assert edited.json()["title"] == "Assignment 1 (fixed)"
+
+
+def test_confirm_makes_one_task(api):
+    client, engine = api
+    assessment_id = uuid4()
+    client.put(_path(assessment_id=assessment_id), headers=HEADERS, json=BODY)
+
+    first = client.post(_path(assessment_id=assessment_id) + "/confirm", headers=HEADERS)
+    again = client.post(_path(assessment_id=assessment_id) + "/confirm", headers=HEADERS)
+
+    assert first.status_code == 200
+    assert again.status_code == 200
+    assert first.json()["confirmed"] is True
+    assert first.json()["planning_task_id"] == str(planning_task_id_for(assessment_id))
+
+    with Session(engine) as session:
+        tasks = session.scalars(select(AcademicTaskRecord)).all()
+        assert len(tasks) == 1
+        assert tasks[0].source_assessment_id == assessment_id
+        assert tasks[0].student_id == STUDENT
+
+
+def test_confirmed_cant_be_edited(api):
+    client, _ = api
+    assessment_id = uuid4()
+    client.put(_path(assessment_id=assessment_id), headers=HEADERS, json=BODY)
+    client.post(_path(assessment_id=assessment_id) + "/confirm", headers=HEADERS)
+
+    response = client.put(_path(assessment_id=assessment_id), headers=HEADERS,
+                          json={**BODY, "weight_percent": "50"})
+    assert response.status_code == 409
+
+
+def test_drafts_not_sent_to_planning(api):
+    client, engine = api
+    draft_id, confirmed_id = uuid4(), uuid4()
+    client.put(_path(assessment_id=draft_id), headers=HEADERS, json=BODY)
+    client.put(_path(assessment_id=confirmed_id), headers=HEADERS,
+               json={**BODY, "title": "Midterm"})
+    client.post(_path(assessment_id=confirmed_id) + "/confirm", headers=HEADERS)
+
+    with Session(engine) as session:
+        service = AssessmentService(SqlAlchemyAssessmentRepository(session))
+        planning = PlanningInputService(service).for_student(STUDENT)
+
+    assert [a.id for a in planning] == [confirmed_id]
+
+
+def test_confirm_unknown_is_404(api):
+    client, _ = api
+    response = client.post(_path(assessment_id=uuid4()) + "/confirm", headers=HEADERS)
+    assert response.status_code == 404
