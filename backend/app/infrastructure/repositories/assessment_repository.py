@@ -100,6 +100,39 @@ class SqlAlchemyAssessmentRepository:
 
         return tuple(self._to_domain(record) for record in records)
 
+    def add_for_student(
+        self,
+        student_id: UUID,
+        assessment: Assessment,
+    ) -> None:
+        owned_course = self._session.scalar(
+            select(CourseRecord.id).where(
+                CourseRecord.id == assessment.course_id,
+                CourseRecord.student_id == student_id,
+            )
+        )
+
+        if owned_course is None:
+            raise LookupError("Course does not exist or is not owned by the student.")
+
+        if self._session.get(AssessmentRecord, assessment.id) is not None:
+            raise ValueError("Assessment ID already exists.")
+
+        self._session.add(
+            AssessmentRecord(
+                id=assessment.id,
+                course_id=assessment.course_id,
+                due_at=assessment.due_at,
+                weight_percent=assessment.weight_percent,
+                estimated_effort_minutes=assessment.estimated_effort_minutes,
+                difficulty=assessment.difficulty,
+                confirmed=assessment.confirmed,
+
+            )
+        )
+
+        self._session.flush()
+        
     def save_for_student(
         self,
         student_id: UUID,
