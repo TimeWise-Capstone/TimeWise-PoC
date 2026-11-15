@@ -122,6 +122,7 @@ class SqlAlchemyAssessmentRepository:
             AssessmentRecord(
                 id=assessment.id,
                 course_id=assessment.course_id,
+                title=assessment.title,
                 due_at=assessment.due_at,
                 weight_percent=assessment.weight_percent,
                 estimated_effort_minutes=assessment.estimated_effort_minutes,
@@ -132,7 +133,7 @@ class SqlAlchemyAssessmentRepository:
         )
 
         self._session.flush()
-        
+
     def save_for_student(
         self,
         student_id: UUID,
