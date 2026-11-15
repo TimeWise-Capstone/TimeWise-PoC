@@ -126,3 +126,44 @@ def save_assessment(
             ) from exc
 
     return _to_response(saved)
+
+@router.post("/{assessment_id}/confirm", response_model=ConfirmAssessmentResponse)
+def confirm_assessment(
+    course_id: UUID,
+    assessment_id: UUID,
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> ConfirmAssessmentResponse:
+    with session.begin():
+        _ensure_owned_course(session, student_id, course_id)
+
+        repository = SqlAlchemyAssessmentRepository(session)
+        existing = repository.get_for_student(student_id, assessment_id)
+
+        if existing is None or existing.course_id != course_id:
+            raise _not_found("Assessment not found.")
+
+        confirmed = AssessmentService(repository).confirm_assessment(student_id, assessment_id)
+
+        # FA1 -> FA2 handoff, only make the task once
+        task_id = planning_task_id_for(confirmed.id)
+
+        if session.get(AcademicTaskRecord, task_id) is None:
+            task = create_task_from_assessment(
+                PlanningAssessment(
+                    id=confirmed.id,
+                    course_id=confirmed.course_id,
+                    title=confirmed.title,
+                    due_at=confirmed.due_at,
+                    weight_percent=confirmed.weight_percent,
+                    estimated_effort_minutes=confirmed.estimated_effort_minutes,
+                    difficulty=confirmed.difficulty,
+                ),
+                task_id=task_id,
+            )
+            SqlAlchemySchedulingInputsWriter(session).save_task_for_student(student_id, task)
+
+    return ConfirmAssessmentResponse(
+        **_to_response(confirmed).model_dump(),
+        planning_task_id=task_id,
+    )
