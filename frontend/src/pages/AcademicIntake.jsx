@@ -1,6 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { listCourses, saveCourse as persistCourse } from "../services/planningApi.js";
+import {
+  listCourses,
+  saveCourse as persistCourse,
+  listAssessments,
+  saveAssessment as persistAssessment,
+  confirmAssessment,
+  deleteAssessment,
+} from "../services/planningApi.js";
 import "./AcademicIntake.css";
+
+function fromApi(assessment) {
+  return {
+    id: assessment.id,
+    name: assessment.title,
+    dueDate: new Date(assessment.due_at).toLocaleDateString("en-CA"),
+    weight: Number(assessment.weight_percent),
+    effortHours: assessment.estimated_effort_minutes / 60,
+    difficulty: assessment.difficulty,
+    confirmed: assessment.confirmed,
+  };
+}
 
 export default function AcademicIntake() {
   const [courses, setCourses] = useState([]);
@@ -26,13 +45,18 @@ export default function AcademicIntake() {
     setCourseLoadError("");
 
     listCourses()
-      .then((savedCourses) => {
+            .then(async (savedCourses) => {
         if (!Array.isArray(savedCourses)) {
           throw new Error("TimeWise returned an invalid course list.");
         }
+        const withAssessments = await Promise.all(
+          savedCourses.map(async (course) => ({
+            ...course,
+            assessments: (await listAssessments(course.id)).map(fromApi),
+          }))
+        );
         if (active) {
-          // Assessment editing remains local-only for M8.1.
-          setCourses(savedCourses.map((course) => ({ ...course, assessments: [] })));
+          setCourses(withAssessments);
         }
       })
       .catch((error) => {
