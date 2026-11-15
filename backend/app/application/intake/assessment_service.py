@@ -1,5 +1,5 @@
-
-from uuid import UUID
+from dataclasses import replace
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from app.application.ports.assessment_repository import (
     AssessmentRepository,
@@ -10,12 +10,39 @@ from app.domain.academic.assessment import Assessment
 class AssessmentNotFound(LookupError):
     """Assessment does not exist or is inaccessible to the student."""
 
+class CourseNotFound(LookupError):
+    """Course does not exist or is not owned by the student"""
+
+class AssessmentAlreadyConfirmed(ValueError):
+    """A confirmed assessment can no longer be edited through intake"""
+
 
 class AssessmentService:
     """Coordinates FA1 assessment confirmation and planning access."""
 
     def __init__(self, repository: AssessmentRepository) -> None:
         self._repository = repository
+
+    def list_for_course(
+        self,
+        student_id: UUID,
+        course_id: UUID,
+    ) -> tuple[Assessment, ...]:
+        return tuple(self._repository.list_for_course(student_id, course_id))
+
+    def create_assessment(
+        self,
+        student_id: UUID,
+        assessment: Assessment,
+    ) -> Assessment:
+        draft = replace(assessment, confirmed=False)
+
+        try:
+            self._repository.add_for_student(student_id, draft)
+        except LookupError as exc:
+            raise CourseNotFound("Course not found") from exc
+
+        return draft
 
     def confirm_assessment(
         self,
