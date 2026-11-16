@@ -38,7 +38,9 @@ export default function AcademicIntake() {
   const [assessmentCourseId, setAssessmentCourseId] = useState(null);
   const [selectedAssessment, setSelectedAssessment] = useState(null);
   const [editingAssessment, setEditingAssessment] = useState(null);
-
+    const [isSavingAssessment, setIsSavingAssessment] = useState(false);
+  const [assessmentError, setAssessmentError] = useState("");
+  
   useEffect(() => {
     let active = true;
     setIsLoadingCourses(true);
@@ -112,42 +114,52 @@ export default function AcademicIntake() {
     }
   }
 
-  function saveAssessment(event) {
-    event.preventDefault();
-
-    const data = new FormData(event.currentTarget);
-    const name = data.get("name").trim();
-
-    if (!name) return;
-
-    const assessment = {
-      id: editingAssessment?.id ?? crypto.randomUUID(),
-      name,
-      type: data.get("type"),
-      dueDate: data.get("dueDate"),
-      weight: Number(data.get("weight")),
-    };
-
+    function putAssessmentInState(courseId, assessment) {
     setCourses((current) =>
       current.map((course) =>
-        course.id === assessmentCourseId
+        course.id === courseId
           ? {
               ...course,
-              assessments: editingAssessment
-                ? course.assessments.map((existing) =>
-                    existing.id === editingAssessment.id
-                      ? assessment
-                      : existing
-                  )
+              assessments: course.assessments.some((a) => a.id === assessment.id)
+                ? course.assessments.map((a) => (a.id === assessment.id ? assessment : a))
                 : [...course.assessments, assessment],
             }
           : course
       )
     );
-
-    setAssessmentCourseId(null);
-    setEditingAssessment(null);
   }
+
+  async function saveAssessment(event) {
+    event.preventDefault();
+    if (isSavingAssessment) return;
+
+    const data = new FormData(event.currentTarget);
+    const name = data.get("name").trim();
+    if (!name) return;
+
+    const assessmentId = editingAssessment?.id ?? crypto.randomUUID();
+    setAssessmentError("");
+    setIsSavingAssessment(true);
+
+    try {
+      const saved = await persistAssessment(assessmentCourseId, assessmentId, {
+        title: name,
+        due_at: new Date(`${data.get("dueDate")}T23:59:00`).toISOString(),
+        weight_percent: data.get("weight"),
+        estimated_effort_minutes: Math.round(Number(data.get("effortHours")) * 60),
+        difficulty: Number(data.get("difficulty")),
+      });
+      putAssessmentInState(assessmentCourseId, fromApi(saved));
+      setAssessmentCourseId(null);
+      setEditingAssessment(null);
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "Could not save assessment.");
+    } finally {
+      setIsSavingAssessment(false);
+    }
+  }
+
+    
   if (showUpload) {
   return (
     <section className="ai-page">
@@ -328,20 +340,6 @@ export default function AcademicIntake() {
           </label>
 
           <label>
-            Assessment Type
-            <select
-              name="type"
-              defaultValue={editingAssessment?.type ?? "Assignment"}
-            >
-              <option>Assignment</option>
-              <option>Quiz</option>
-              <option>Exam</option>
-              <option>Lab</option>
-              <option>Project</option>
-            </select>
-          </label>
-
-          <label>
             Due Date
             <input
               name="dueDate"
@@ -351,7 +349,7 @@ export default function AcademicIntake() {
             />
           </label>
 
-          <label>
+                    <label>
             Grade Weight (%)
             <input
               name="weight"
@@ -364,11 +362,40 @@ export default function AcademicIntake() {
             />
           </label>
 
+                    <label>
+            Estimated Effort (hours)
+            <input
+              name="effortHours"
+              type="number"
+              min="0.25"
+              step="0.25"
+              defaultValue={editingAssessment?.effortHours ?? ""}
+              required
+            />
+          </label>
+
+          <label>
+            Difficulty (1-5)
+            <select
+              name="difficulty"
+              defaultValue={editingAssessment?.difficulty ?? 3}
+            >
+              <option value="1">1 - Easy</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5 - Hard</option>
+            </select>
+          </label>
+
+          {assessmentError && <p role="alert" className="muted">{assessmentError}</p>}
+
           <div className="btn-row">
             <button
               className="btn"
               type="button"
-              onClick={() => {
+                            onClick={() => {
+                setAssessmentError("");
                 setAssessmentCourseId(null);
                 setEditingAssessment(null);
               }}
@@ -376,8 +403,8 @@ export default function AcademicIntake() {
               Cancel
             </button>
 
-            <button className="btn primary" type="submit">
-              Save Assessment
+            <button className="btn primary" type="submit" disabled={isSavingAssessment}>
+              {isSavingAssessment ? "Saving..." : "Save Assessment"}
             </button>
           </div>
         </form>
