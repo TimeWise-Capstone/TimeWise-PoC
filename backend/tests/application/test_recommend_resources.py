@@ -245,3 +245,24 @@ def test_record_feedback_rejects_unknown_resource() -> None:
 
     with pytest.raises(ResourceNotFoundError):
         use_case.record(STUDENT_ID, UUID(int=77), True, "recursion")
+
+
+def test_fallback_sort_ignores_title_case() -> None:
+    lowercase_first = resource(
+        6, "freeCodeCamp Curriculum", ("web development",),
+        ResourceFormat.PRACTICE, 1, is_general=True,
+    )
+    service = RecommendResources(
+        FakeCatalog(lowercase_first, STUDY_SKILLS, NOTE_TAKING),
+        FakeContextReader(),
+        KeywordRankingStrategy(),
+    )
+
+    result = service.recommend(
+        STUDENT_ID, RecommendationRequest(topic="medieval poetry")
+    )
+
+    assert [item.resource.title for item in result.recommendations] == [
+        "Effective Note Taking", "freeCodeCamp Curriculum",
+        "Learning How to Learn",
+    ]

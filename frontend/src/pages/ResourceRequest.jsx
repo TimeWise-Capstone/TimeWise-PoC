@@ -55,6 +55,11 @@ function resourceMeta(resource) {
   return `${FORMAT_LABELS[resource.format] ?? resource.format} · Level ${resource.difficulty} of 5 · Provider: ${resource.provider}`;
 }
 
+// Join backend reasons into one sentence list, ending with exactly one period.
+function formatReasons(reasons) {
+  return reasons.map((r) => (/[.!?]$/.test(r) ? r : `${r}.`)).join(' ');
+}
+
 function feedbackLabel(saved) {
   if (!saved) return 'Give Feedback';
   return saved.helpful ? 'Marked helpful' : 'Marked not helpful';
@@ -262,7 +267,7 @@ function ResultsScreen({ request, result, courses, tasks, feedback, notice, onEd
                   <div className="res-card-title">{r.title}</div>
                   <div className="res-meta">{resourceMeta(r)}</div>
                   <div className="res-why">
-                    {general ? '' : 'Why this? '}{item.reasons.join('. ')}.
+                    {general ? '' : 'Why this? '}{formatReasons(item.reasons)}
                   </div>
                 </div>
                 <div className="res-actions">

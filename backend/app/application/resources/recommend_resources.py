@@ -58,7 +58,9 @@ class RecommendResources:
                 )
 
         if ranked:
-            ranked.sort(key=lambda item: (-item.score, item.resource.title))
+            ranked.sort(
+                key=lambda item: (-item.score, item.resource.title.casefold())
+            )
 
             return RecommendationResult(
                 topic=request.topic,
@@ -116,7 +118,7 @@ class RecommendResources:
         general.sort(
             key=lambda resource: (
                 resource.format is not request.preferred_format,
-                resource.title,
+                resource.title.casefold(),
             )
         )
         reason = (

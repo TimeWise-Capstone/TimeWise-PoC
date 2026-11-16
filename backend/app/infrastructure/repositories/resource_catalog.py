@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.domain.resources.learning_resource import (
@@ -36,7 +36,10 @@ class SqlAlchemyResourceCatalog:
         statement = (
             select(LearningResourceRecord)
             .where(LearningResourceRecord.is_active.is_(True))
-            .order_by(LearningResourceRecord.title, LearningResourceRecord.id)
+            .order_by(
+                func.lower(LearningResourceRecord.title),
+                LearningResourceRecord.id,
+            )
         )
 
         return tuple(
