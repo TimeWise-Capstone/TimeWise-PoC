@@ -11,16 +11,19 @@ import {
 // saved courses, saved academic tasks and the latest saved study plan.
 // Session history, streaks and reminder delivery are not stored yet, so
 // they are never shown as real values.
+//
+// The data loader, derivations and small display components below are
+// exported so MainDashboard.jsx (/) shows exactly the same numbers.
 
-const HEATMAP_DAYS = 7;
+export const HEATMAP_DAYS = 7;
 const HEAVY_DAY_MINUTES = 4 * 60;
 const MODERATE_DAY_MINUTES = 2 * 60;
 const CLOCK_TICK_MS = 60 * 1000;
-const UNAVAILABLE = '—';
+export const UNAVAILABLE = '—';
 
 // ---------- Date helpers (all in the browser's local time) ----------
 
-function parseDate(value) {
+export function parseDate(value) {
     if (!value) return null;
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? null : date;
@@ -33,7 +36,7 @@ function startOfLocalDay(date) {
 }
 
 // setDate keeps local midnight correct across daylight-saving changes.
-function addLocalDays(date, days) {
+export function addLocalDays(date, days) {
     const next = new Date(date);
     next.setDate(next.getDate() + days);
     return next;
@@ -45,7 +48,7 @@ function overlapMinutes(start, end, rangeStart, rangeEnd) {
     return to > from ? (to - from) / 60000 : 0;
 }
 
-function formatMinutes(minutes) {
+export function formatMinutes(minutes) {
     const total = Math.round(minutes);
     const hours = Math.floor(total / 60);
     const rest = total % 60;
@@ -106,7 +109,7 @@ const LEVEL_STYLE = {
     none: { background: 'var(--panel)', border: '1px dashed var(--border)' },
 };
 
-const noticeStyle = {
+export const noticeStyle = {
     border: '1px solid var(--border-dark)',
     background: 'var(--soft)',
     color: 'var(--text)',
@@ -120,7 +123,7 @@ const emptyTextStyle = { color: 'var(--muted)', fontSize: '14px', margin: '12px 
 
 // ---------- Data loading ----------
 
-function useFa3Data(reloadKey) {
+export function useFa3Data(reloadKey) {
     const [state, setState] = useState({ status: 'loading' });
 
     useEffect(() => {
@@ -181,7 +184,7 @@ function useFa3Data(reloadKey) {
     return state;
 }
 
-function useNow() {
+export function useNow() {
     const [now, setNow] = useState(() => new Date());
     useEffect(() => {
         const timer = setInterval(() => setNow(new Date()), CLOCK_TICK_MS);
@@ -192,7 +195,7 @@ function useNow() {
 
 // ---------- Derived analytics (pure) ----------
 
-function deriveDashboard(data, now) {
+export function deriveDashboard(data, now) {
     const { courses, tasks, plan } = data;
     const courseById = new Map(courses.map((c) => [c.id, c]));
     const taskById = new Map(tasks.map((t) => [t.id, t]));
@@ -257,12 +260,14 @@ function deriveDashboard(data, now) {
         pendingTasks,
         completeCount,
         nextDeadline: upcomingDeadlines[0] || null,
+        upcomingDeadlines,
         overdueCount,
         priorityByTask,
         priorityQueue,
         blocks,
         todayStart,
         tomorrowStart,
+        heatmapEnd,
         todayBlocks,
         scheduledTodayMinutes,
         heatmap,
@@ -270,90 +275,35 @@ function deriveDashboard(data, now) {
     };
 }
 
-// ---------- Component ----------
-
-export default function Dashboard() {
-    const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'reminders' | 'heatmap'
-    const [reloadKey, setReloadKey] = useState(0);
+export function useFa3Dashboard(reloadKey) {
     const data = useFa3Data(reloadKey);
     const now = useNow();
-
-    // Reminder settings are a local preview only; nothing is saved or sent.
-    const [leadTime, setLeadTime] = useState('15');
-    const [channels, setChannels] = useState({ banner: false, email: false, push: false });
-
     const derived = useMemo(
         () => (data.status === 'ready' ? deriveDashboard(data, now) : null),
         [data, now],
     );
+    return { data, derived, now };
+}
 
-    if (data.status === 'loading') {
-        return (
-            <div className="fa3-module-container" role="status" aria-live="polite" style={{ padding: '40px', textAlign: 'center' }}>
-                Loading your saved courses, tasks and study plan…
-            </div>
-        );
-    }
+// ---------- Shared display components ----------
 
-    if (data.status === 'error') {
-        return (
-            <div className="fa3-module-container" style={{ padding: '24px 0' }}>
-                <h1>Student Priority Dashboard</h1>
-                <div role="alert" style={noticeStyle}>
-                    <strong>Your dashboard could not be loaded.</strong> {data.message}
-                </div>
-                <button className="btn" type="button" onClick={() => setReloadKey((k) => k + 1)}>
-                    Try again
-                </button>
-            </div>
-        );
-    }
+function describeTask(task, courseById, coursesLoaded) {
+    const parts = [];
+    if (coursesLoaded) parts.push(courseById.get(task.course_id)?.code || 'Unknown course');
+    const due = parseDate(task.due_at);
+    parts.push(due ? `Due ${formatDateTime(due)}` : 'No due date');
+    const weight = Number(task.weight_percent);
+    if (task.weight_percent != null && Number.isFinite(weight)) parts.push(`Weight ${weight}%`);
+    const remaining = remainingMinutes(task);
+    if (remaining !== null) parts.push(`${formatMinutes(remaining)} remaining`);
+    return parts.join(' · ');
+}
 
-    const { plan, planMissing, planFailed, coursesLoaded, courses, tasks, warnings } = data;
-    const hasPlan = Boolean(plan);
-    const {
-        courseById,
-        taskById,
-        pendingTasks,
-        completeCount,
-        nextDeadline,
-        overdueCount,
-        priorityByTask,
-        priorityQueue,
-        blocks,
-        todayStart,
-        tomorrowStart,
-        todayBlocks,
-        scheduledTodayMinutes,
-        heatmap,
-        blocksOutsideWindow,
-    } = derived;
-
-    const courseLabel = (courseId) => {
-        if (!coursesLoaded) return null;
-        return courseById.get(courseId)?.code || 'Unknown course';
-    };
-
-    const taskMeta = (task) => {
-        const parts = [];
-        const course = courseLabel(task.course_id);
-        if (course) parts.push(course);
-        const due = parseDate(task.due_at);
-        parts.push(due ? `Due ${formatDateTime(due)}` : 'No due date');
-        const weight = Number(task.weight_percent);
-        if (task.weight_percent != null && Number.isFinite(weight)) parts.push(`Weight ${weight}%`);
-        const remaining = remainingMinutes(task);
-        if (remaining !== null) parts.push(`${formatMinutes(remaining)} remaining`);
-        return parts.join(' · ');
-    };
-
-    const blockTimeLabel = (block) => {
-        const start = block.start < todayStart ? formatDateTime(block.start) : formatTime(block.start);
-        const end = block.end > tomorrowStart ? formatDateTime(block.end) : formatTime(block.end);
-        return `${start} – ${end}`;
-    };
-
-    const planNotices = (
+export function Fa3Notices({ data }) {
+    const { plan, planMissing, coursesLoaded, courses, warnings } = data;
+    const evaluated = parseDate(plan?.evaluated_at);
+    const total = Number(plan?.total_scheduled_minutes);
+    return (
         <>
             {warnings.map((w) => (
                 <div key={w} role="alert" style={noticeStyle}>{w}</div>
@@ -369,24 +319,154 @@ export default function Dashboard() {
                     priorities, study blocks and workload.
                 </div>
             )}
-            {hasPlan && plan.explanation_available === false && (
+            {plan && plan.explanation_available === false && (
                 <div role="status" style={noticeStyle}>
                     This plan was saved before priority explanations were recorded. Ranks and study blocks are
                     shown, but scores and reasons are unavailable. Regenerate it on{' '}
                     <Link to="/study-plan">Study Plan</Link> to refresh them.
                 </div>
             )}
-            {hasPlan && (
+            {plan && (
                 <div className="subtext" style={{ marginTop: 0 }}>
-                    Latest plan evaluated {parseDate(plan.evaluated_at) ? formatDateTime(parseDate(plan.evaluated_at)) : UNAVAILABLE}
+                    Latest plan evaluated {evaluated ? formatDateTime(evaluated) : UNAVAILABLE}
                     {' · '}
-                    {Number.isFinite(Number(plan.total_scheduled_minutes))
-                        ? `${formatMinutes(Number(plan.total_scheduled_minutes))} scheduled in total`
-                        : `${UNAVAILABLE} scheduled`}
+                    {Number.isFinite(total) ? `${formatMinutes(total)} scheduled in total` : `${UNAVAILABLE} scheduled`}
                 </div>
             )}
         </>
     );
+}
+
+export function Fa3TaskQueue({ data, derived, limit }) {
+    const { tasks, plan, coursesLoaded } = data;
+    const { priorityQueue, priorityByTask, courseById } = derived;
+    const shown = limit ? priorityQueue.slice(0, limit) : priorityQueue;
+    const hidden = priorityQueue.length - shown.length;
+
+    return (
+        <>
+            <div className="task-meta" style={{ marginBottom: '8px' }}>
+                {plan ? 'Ordered by latest plan rank; unranked tasks follow by due date.' : 'Ordered by due date (no plan rank available).'}
+            </div>
+            {tasks.length === 0 ? (
+                <p style={emptyTextStyle}>No academic tasks saved yet.</p>
+            ) : priorityQueue.length === 0 ? (
+                <p style={emptyTextStyle}>Every saved task has no remaining effort.</p>
+            ) : (
+                shown.map((t) => {
+                    const priority = priorityByTask.get(t.id);
+                    const score = Number(priority?.total_score);
+                    const showScore = plan?.explanation_available !== false && priority?.total_score != null && Number.isFinite(score);
+                    return (
+                        <div className="task" key={t.id}>
+                            <div>
+                                <div className="task-name">{t.title}</div>
+                                <div className="task-meta">{describeTask(t, courseById, coursesLoaded)}</div>
+                            </div>
+                            <div className="badge">
+                                {priority ? `Rank ${priority.rank}${showScore ? ` · Score ${score}` : ''}` : 'Not ranked'}
+                            </div>
+                        </div>
+                    );
+                })
+            )}
+            {hidden > 0 && (
+                <p className="task-meta">
+                    {hidden} more pending task{hidden === 1 ? '' : 's'} on <Link to="/analytics">Analytics</Link>.
+                </p>
+            )}
+        </>
+    );
+}
+
+export function Fa3TodayBlocks({ data, derived, now }) {
+    const { plan, planFailed } = data;
+    const { blocks, todayBlocks, taskById, todayStart, tomorrowStart } = derived;
+
+    if (!plan) {
+        return <p style={emptyTextStyle}>{planFailed ? 'Study blocks are unavailable.' : 'No saved study plan yet.'}</p>;
+    }
+    if (blocks.length === 0) {
+        return <p style={emptyTextStyle}>The latest plan has no scheduled study blocks.</p>;
+    }
+    if (todayBlocks.length === 0) {
+        return <p style={emptyTextStyle}>No study blocks scheduled for today.</p>;
+    }
+
+    return todayBlocks.map((b) => {
+        const start = b.start < todayStart ? formatDateTime(b.start) : formatTime(b.start);
+        const end = b.end > tomorrowStart ? formatDateTime(b.end) : formatTime(b.end);
+        const splitAcrossDays = Math.round(b.todayMinutes) !== Math.round((b.end - b.start) / 60000);
+        return (
+            <div className="study-block" key={b.id}>
+                <div className="study-time">{`${start} – ${end}`}</div>
+                <div className="study-task">
+                    {taskById.get(b.task_id)?.title || 'Unknown task'}
+                    {' — '}
+                    {splitAcrossDays ? `${formatMinutes(b.todayMinutes)} today` : formatMinutes(b.todayMinutes)}
+                    {' — '}
+                    <strong>{blockStatus(b, now)}</strong>
+                </div>
+            </div>
+        );
+    });
+}
+
+export function Fa3LoadError({ message, onRetry }) {
+    return (
+        <>
+            <div role="alert" style={noticeStyle}>
+                <strong>Your dashboard could not be loaded.</strong> {message}
+            </div>
+            <button className="btn" type="button" onClick={onRetry}>
+                Try again
+            </button>
+        </>
+    );
+}
+
+// ---------- Component ----------
+
+export default function Dashboard() {
+    const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'reminders' | 'heatmap'
+    const [reloadKey, setReloadKey] = useState(0);
+    const { data, derived, now } = useFa3Dashboard(reloadKey);
+
+    // Reminder settings are a local preview only; nothing is saved or sent.
+    const [leadTime, setLeadTime] = useState('15');
+    const [channels, setChannels] = useState({ banner: false, email: false, push: false });
+
+    if (data.status === 'loading') {
+        return (
+            <div className="fa3-module-container" role="status" aria-live="polite" style={{ padding: '40px', textAlign: 'center' }}>
+                Loading your saved courses, tasks and study plan…
+            </div>
+        );
+    }
+
+    if (data.status === 'error') {
+        return (
+            <div className="fa3-module-container" style={{ padding: '24px 0' }}>
+                <h1>Student Priority Dashboard</h1>
+                <Fa3LoadError message={data.message} onRetry={() => setReloadKey((k) => k + 1)} />
+            </div>
+        );
+    }
+
+    const hasPlan = Boolean(data.plan);
+    const {
+        pendingTasks,
+        completeCount,
+        nextDeadline,
+        overdueCount,
+        blocks,
+        todayBlocks,
+        scheduledTodayMinutes,
+        heatmap,
+        blocksOutsideWindow,
+    } = derived;
+
+    const planNotices = <Fa3Notices data={data} />;
 
     const tabButton = (id, label) => (
         <button
@@ -448,57 +528,12 @@ export default function Dashboard() {
                     <section className="grid">
                         <div className="panel">
                             <h2>Priority Task Queue</h2>
-                            <div className="task-meta" style={{ marginBottom: '8px' }}>
-                                {hasPlan ? 'Ordered by latest plan rank; unranked tasks follow by due date.' : 'Ordered by due date (no plan rank available).'}
-                            </div>
-                            {tasks.length === 0 ? (
-                                <p style={emptyTextStyle}>No academic tasks saved yet.</p>
-                            ) : priorityQueue.length === 0 ? (
-                                <p style={emptyTextStyle}>Every saved task has no remaining effort.</p>
-                            ) : (
-                                priorityQueue.map((t) => {
-                                    const priority = priorityByTask.get(t.id);
-                                    const score = Number(priority?.total_score);
-                                    const showScore = plan?.explanation_available !== false && priority?.total_score != null && Number.isFinite(score);
-                                    return (
-                                        <div className="task" key={t.id}>
-                                            <div>
-                                                <div className="task-name">{t.title}</div>
-                                                <div className="task-meta">{taskMeta(t)}</div>
-                                            </div>
-                                            <div className="badge">
-                                                {priority ? `Rank ${priority.rank}${showScore ? ` · Score ${score}` : ''}` : 'Not ranked'}
-                                            </div>
-                                        </div>
-                                    );
-                                })
-                            )}
+                            <Fa3TaskQueue data={data} derived={derived} />
                         </div>
 
                         <div className="panel">
                             <h2>Today&apos;s Scheduled Study Blocks</h2>
-                            {!hasPlan ? (
-                                <p style={emptyTextStyle}>{planFailed ? 'Study blocks are unavailable.' : 'No saved study plan yet.'}</p>
-                            ) : blocks.length === 0 ? (
-                                <p style={emptyTextStyle}>The latest plan has no scheduled study blocks.</p>
-                            ) : todayBlocks.length === 0 ? (
-                                <p style={emptyTextStyle}>No study blocks scheduled for today.</p>
-                            ) : (
-                                todayBlocks.map((b) => (
-                                    <div className="study-block" key={b.id}>
-                                        <div className="study-time">{blockTimeLabel(b)}</div>
-                                        <div className="study-task">
-                                            {taskById.get(b.task_id)?.title || 'Unknown task'}
-                                            {' — '}
-                                            {Math.round(b.todayMinutes) !== Math.round((b.end - b.start) / 60000)
-                                                ? `${formatMinutes(b.todayMinutes)} today`
-                                                : formatMinutes(b.todayMinutes)}
-                                            {' — '}
-                                            <strong>{blockStatus(b, now)}</strong>
-                                        </div>
-                                    </div>
-                                ))
-                            )}
+                            <Fa3TodayBlocks data={data} derived={derived} now={now} />
                             <div className="btn-row" style={{ marginTop: '16px' }}>
                                 <Link className="btn primary" to="/study-plan">View Study Plan</Link>
                                 <button className="btn" type="button" onClick={() => setActiveTab('heatmap')}>View Heatmap</button>
