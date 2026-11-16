@@ -159,8 +159,36 @@ export default function AcademicIntake() {
     }
   }
 
-    
+    async function confirmSelected() {
+    setAssessmentError("");
+    try {
+      const confirmed = await confirmAssessment(selectedAssessment.courseId, selectedAssessment.id);
+      putAssessmentInState(selectedAssessment.courseId, fromApi(confirmed));
+      setSelectedAssessment({ ...selectedAssessment, confirmed: true });
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "Could not confirm assessment.");
+    }
+  }
+
+  async function deleteSelected() {
+    setAssessmentError("");
+    try {
+      await deleteAssessment(selectedAssessment.courseId, selectedAssessment.id);
+      setCourses((current) =>
+        current.map((course) =>
+          course.id === selectedAssessment.courseId
+            ? { ...course, assessments: course.assessments.filter((a) => a.id !== selectedAssessment.id) }
+            : course
+        )
+      );
+      setSelectedAssessment(null);
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "Could not delete assessment.");
+    }
+  }
+  
   if (showUpload) {
+    
   return (
     <section className="ai-page">
       <h1>Upload Academic Document</h1>
@@ -265,17 +293,19 @@ export default function AcademicIntake() {
           <div className="ai-assessment-header">
             <h2>{selectedAssessment.name}</h2>
 
-            <button
-              className="btn"
-              type="button"
-              onClick={() => {
-                setEditingAssessment(selectedAssessment);
-                setAssessmentCourseId(selectedAssessment.courseId);
-                setSelectedAssessment(null);
-              }}
-            >
-              Edit Assessment
-            </button>
+            {!selectedAssessment.confirmed && (
+              <button
+                className="btn"
+                type="button"
+                onClick={() => {
+                  setEditingAssessment(selectedAssessment);
+                  setAssessmentCourseId(selectedAssessment.courseId);
+                  setSelectedAssessment(null);
+                }}
+              >
+                Edit Assessment
+              </button>
+            )}
           </div>
 
           <dl className="ai-details">
@@ -285,8 +315,8 @@ export default function AcademicIntake() {
             </div>
 
             <div>
-              <dt>Assessment Type</dt>
-              <dd>{selectedAssessment.type}</dd>
+              <dt>Status</dt>
+              <dd>{selectedAssessment.confirmed ? "Confirmed" : "Draft"}</dd>
             </div>
 
             <div>
@@ -294,21 +324,47 @@ export default function AcademicIntake() {
               <dd>{selectedAssessment.dueDate}</dd>
             </div>
 
-            <div>
+                    <div>
               <dt>Grade Weight</dt>
               <dd>{selectedAssessment.weight}%</dd>
             </div>
+
+            <div>
+              <dt>Estimated Effort</dt>
+              <dd>{selectedAssessment.effortHours} hours</dd>
+            </div>
+
+            <div>
+              <dt>Difficulty</dt>
+              <dd>{selectedAssessment.difficulty} / 5</dd>
+            </div>
           </dl>
+
+          {assessmentError && <p role="alert" className="muted">{assessmentError}</p>}
         </div>
 
-        <div className="btn-row">
+              <div className="btn-row">
           <button
             className="btn"
             type="button"
-            onClick={() => setSelectedAssessment(null)}
+            onClick={() => {
+              setAssessmentError("");
+              setSelectedAssessment(null);
+            }}
           >
             Back to Courses
           </button>
+
+          {!selectedAssessment.confirmed && (
+            <>
+              <button className="btn" type="button" onClick={deleteSelected}>
+                Delete
+              </button>
+              <button className="btn primary" type="button" onClick={confirmSelected}>
+                Confirm for Planning
+              </button>
+            </>
+          )}
         </div>
       </section>
     );
@@ -537,7 +593,7 @@ export default function AcademicIntake() {
         <p className="muted">No courses saved yet. Select Add Course to get started.</p>
       )}
       {!isLoadingCourses && !courseLoadError && courses.length > 0 && (
-        <p className="muted">Course details are saved. Assessments entered here are still session-only.</p>
+                <p className="muted">Confirm an assessment to send it to your study plan.</p>
       )}
 
       <div className="ai-course-list">
@@ -591,7 +647,7 @@ export default function AcademicIntake() {
                 </div>
 
                 <p className="muted">
-                  {assessment.type} · Due {assessment.dueDate} · Weight{" "}
+                                    {assessment.confirmed ? "Confirmed" : "Draft"} · Due {assessment.dueDate} · Weight{" "}
                   {assessment.weight}%
                 </p>
               </div>
