@@ -138,16 +138,3 @@ export function getPersistentStudyPlan(planId) {
 export function getLatestPersistentStudyPlan() {
   return requestJson("/planning/plans/latest");
 }
-
-// FA3 endpoints
-export function getStudentMetrics() {
-  return requestJson("/metrics/student");
-}
-
-export function getWorkloadHeatmap() {
-  return requestJson("/workload/heatmap");
-}
-
-export function getTodayStudyBlocks() {
-  return requestJson("/study-blocks/today");
-}
