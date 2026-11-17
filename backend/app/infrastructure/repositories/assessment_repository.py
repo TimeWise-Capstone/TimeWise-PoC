@@ -78,6 +78,62 @@ class SqlAlchemyAssessmentRepository:
 
         return tuple(self._to_domain(record) for record in records)
 
+    def list_for_course(
+        self,
+        student_id: UUID,
+        course_id: UUID,
+    ) -> tuple[Assessment, ...]:
+        statement=(
+            select(AssessmentRecord)
+            .join(
+                CourseRecord,
+                AssessmentRecord.course_id == CourseRecord.id,
+            )
+            .where(
+                CourseRecord.student_id == student_id,
+                AssessmentRecord.course_id == course_id,
+            )
+            .order_by(AssessmentRecord.due_at,AssessmentRecord.id)
+        )
+
+        records = self._session.scalars(statement).all()
+
+        return tuple(self._to_domain(record) for record in records)
+
+    def add_for_student(
+        self,
+        student_id: UUID,
+        assessment: Assessment,
+    ) -> None:
+        owned_course = self._session.scalar(
+            select(CourseRecord.id).where(
+                CourseRecord.id == assessment.course_id,
+                CourseRecord.student_id == student_id,
+            )
+        )
+
+        if owned_course is None:
+            raise LookupError("Course does not exist or is not owned by the student.")
+
+        if self._session.get(AssessmentRecord, assessment.id) is not None:
+            raise ValueError("Assessment ID already exists.")
+
+        self._session.add(
+            AssessmentRecord(
+                id=assessment.id,
+                course_id=assessment.course_id,
+                title=assessment.title,
+                due_at=assessment.due_at,
+                weight_percent=assessment.weight_percent,
+                estimated_effort_minutes=assessment.estimated_effort_minutes,
+                difficulty=assessment.difficulty,
+                confirmed=assessment.confirmed,
+
+            )
+        )
+
+        self._session.flush()
+
     def save_for_student(
         self,
         student_id: UUID,
@@ -105,3 +161,18 @@ class SqlAlchemyAssessmentRepository:
         record.confirmed = assessment.confirmed
 
         self._session.flush()
+
+    def delete_for_student(
+        self,
+        student_id: UUID,
+        assessment_id: UUID,
+    ) -> None:
+        record = self._owned_record(student_id, assessment_id)
+
+        if record is None:
+            raise LookupError("Assessment does not exist or is not owned by the student.")
+
+        self._session.delete(record)
+        self._session.flush()
+
+    

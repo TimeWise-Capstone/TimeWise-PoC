@@ -1,6 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { listCourses, saveCourse as persistCourse } from "../services/planningApi.js";
+import {
+  listCourses,
+  saveCourse as persistCourse,
+  listAssessments,
+  saveAssessment as persistAssessment,
+  confirmAssessment,
+  deleteAssessment,
+} from "../services/planningApi.js";
 import "./AcademicIntake.css";
+
+function fromApi(assessment) {
+  return {
+    id: assessment.id,
+    name: assessment.title,
+    dueDate: new Date(assessment.due_at).toLocaleDateString("en-CA"),
+    weight: Number(assessment.weight_percent),
+    effortHours: assessment.estimated_effort_minutes / 60,
+    difficulty: assessment.difficulty,
+    confirmed: assessment.confirmed,
+  };
+}
 
 export default function AcademicIntake() {
   const [courses, setCourses] = useState([]);
@@ -19,20 +38,27 @@ export default function AcademicIntake() {
   const [assessmentCourseId, setAssessmentCourseId] = useState(null);
   const [selectedAssessment, setSelectedAssessment] = useState(null);
   const [editingAssessment, setEditingAssessment] = useState(null);
-
+    const [isSavingAssessment, setIsSavingAssessment] = useState(false);
+  const [assessmentError, setAssessmentError] = useState("");
+  
   useEffect(() => {
     let active = true;
     setIsLoadingCourses(true);
     setCourseLoadError("");
 
     listCourses()
-      .then((savedCourses) => {
+            .then(async (savedCourses) => {
         if (!Array.isArray(savedCourses)) {
           throw new Error("TimeWise returned an invalid course list.");
         }
+        const withAssessments = await Promise.all(
+          savedCourses.map(async (course) => ({
+            ...course,
+            assessments: (await listAssessments(course.id)).map(fromApi),
+          }))
+        );
         if (active) {
-          // Assessment editing remains local-only for M8.1.
-          setCourses(savedCourses.map((course) => ({ ...course, assessments: [] })));
+          setCourses(withAssessments);
         }
       })
       .catch((error) => {
@@ -88,43 +114,81 @@ export default function AcademicIntake() {
     }
   }
 
-  function saveAssessment(event) {
-    event.preventDefault();
-
-    const data = new FormData(event.currentTarget);
-    const name = data.get("name").trim();
-
-    if (!name) return;
-
-    const assessment = {
-      id: editingAssessment?.id ?? crypto.randomUUID(),
-      name,
-      type: data.get("type"),
-      dueDate: data.get("dueDate"),
-      weight: Number(data.get("weight")),
-    };
-
+    function putAssessmentInState(courseId, assessment) {
     setCourses((current) =>
       current.map((course) =>
-        course.id === assessmentCourseId
+        course.id === courseId
           ? {
               ...course,
-              assessments: editingAssessment
-                ? course.assessments.map((existing) =>
-                    existing.id === editingAssessment.id
-                      ? assessment
-                      : existing
-                  )
+              assessments: course.assessments.some((a) => a.id === assessment.id)
+                ? course.assessments.map((a) => (a.id === assessment.id ? assessment : a))
                 : [...course.assessments, assessment],
             }
           : course
       )
     );
-
-    setAssessmentCourseId(null);
-    setEditingAssessment(null);
   }
+
+  async function saveAssessment(event) {
+    event.preventDefault();
+    if (isSavingAssessment) return;
+
+    const data = new FormData(event.currentTarget);
+    const name = data.get("name").trim();
+    if (!name) return;
+
+    const assessmentId = editingAssessment?.id ?? crypto.randomUUID();
+    setAssessmentError("");
+    setIsSavingAssessment(true);
+
+    try {
+      const saved = await persistAssessment(assessmentCourseId, assessmentId, {
+        title: name,
+        due_at: new Date(`${data.get("dueDate")}T23:59:00`).toISOString(),
+        weight_percent: data.get("weight"),
+        estimated_effort_minutes: Math.round(Number(data.get("effortHours")) * 60),
+        difficulty: Number(data.get("difficulty")),
+      });
+      putAssessmentInState(assessmentCourseId, fromApi(saved));
+      setAssessmentCourseId(null);
+      setEditingAssessment(null);
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "Could not save assessment.");
+    } finally {
+      setIsSavingAssessment(false);
+    }
+  }
+
+    async function confirmSelected() {
+    setAssessmentError("");
+    try {
+      const confirmed = await confirmAssessment(selectedAssessment.courseId, selectedAssessment.id);
+      putAssessmentInState(selectedAssessment.courseId, fromApi(confirmed));
+      setSelectedAssessment({ ...selectedAssessment, confirmed: true });
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "Could not confirm assessment.");
+    }
+  }
+
+  async function deleteSelected() {
+    setAssessmentError("");
+    try {
+      await deleteAssessment(selectedAssessment.courseId, selectedAssessment.id);
+      setCourses((current) =>
+        current.map((course) =>
+          course.id === selectedAssessment.courseId
+            ? { ...course, assessments: course.assessments.filter((a) => a.id !== selectedAssessment.id) }
+            : course
+        )
+      );
+      setSelectedAssessment(null);
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "Could not delete assessment.");
+    }
+  }
+  
   if (showUpload) {
+    
   return (
     <section className="ai-page">
       <h1>Upload Academic Document</h1>
@@ -229,17 +293,19 @@ export default function AcademicIntake() {
           <div className="ai-assessment-header">
             <h2>{selectedAssessment.name}</h2>
 
-            <button
-              className="btn"
-              type="button"
-              onClick={() => {
-                setEditingAssessment(selectedAssessment);
-                setAssessmentCourseId(selectedAssessment.courseId);
-                setSelectedAssessment(null);
-              }}
-            >
-              Edit Assessment
-            </button>
+            {!selectedAssessment.confirmed && (
+              <button
+                className="btn"
+                type="button"
+                onClick={() => {
+                  setEditingAssessment(selectedAssessment);
+                  setAssessmentCourseId(selectedAssessment.courseId);
+                  setSelectedAssessment(null);
+                }}
+              >
+                Edit Assessment
+              </button>
+            )}
           </div>
 
           <dl className="ai-details">
@@ -249,8 +315,8 @@ export default function AcademicIntake() {
             </div>
 
             <div>
-              <dt>Assessment Type</dt>
-              <dd>{selectedAssessment.type}</dd>
+              <dt>Status</dt>
+              <dd>{selectedAssessment.confirmed ? "Confirmed" : "Draft"}</dd>
             </div>
 
             <div>
@@ -258,21 +324,47 @@ export default function AcademicIntake() {
               <dd>{selectedAssessment.dueDate}</dd>
             </div>
 
-            <div>
+                    <div>
               <dt>Grade Weight</dt>
               <dd>{selectedAssessment.weight}%</dd>
             </div>
+
+            <div>
+              <dt>Estimated Effort</dt>
+              <dd>{selectedAssessment.effortHours} hours</dd>
+            </div>
+
+            <div>
+              <dt>Difficulty</dt>
+              <dd>{selectedAssessment.difficulty} / 5</dd>
+            </div>
           </dl>
+
+          {assessmentError && <p role="alert" className="muted">{assessmentError}</p>}
         </div>
 
-        <div className="btn-row">
+              <div className="btn-row">
           <button
             className="btn"
             type="button"
-            onClick={() => setSelectedAssessment(null)}
+            onClick={() => {
+              setAssessmentError("");
+              setSelectedAssessment(null);
+            }}
           >
             Back to Courses
           </button>
+
+          {!selectedAssessment.confirmed && (
+            <>
+              <button className="btn" type="button" onClick={deleteSelected}>
+                Delete
+              </button>
+              <button className="btn primary" type="button" onClick={confirmSelected}>
+                Confirm for Planning
+              </button>
+            </>
+          )}
         </div>
       </section>
     );
@@ -304,20 +396,6 @@ export default function AcademicIntake() {
           </label>
 
           <label>
-            Assessment Type
-            <select
-              name="type"
-              defaultValue={editingAssessment?.type ?? "Assignment"}
-            >
-              <option>Assignment</option>
-              <option>Quiz</option>
-              <option>Exam</option>
-              <option>Lab</option>
-              <option>Project</option>
-            </select>
-          </label>
-
-          <label>
             Due Date
             <input
               name="dueDate"
@@ -327,7 +405,7 @@ export default function AcademicIntake() {
             />
           </label>
 
-          <label>
+                    <label>
             Grade Weight (%)
             <input
               name="weight"
@@ -340,11 +418,40 @@ export default function AcademicIntake() {
             />
           </label>
 
+                    <label>
+            Estimated Effort (hours)
+            <input
+              name="effortHours"
+              type="number"
+              min="0.25"
+              step="0.25"
+              defaultValue={editingAssessment?.effortHours ?? ""}
+              required
+            />
+          </label>
+
+          <label>
+            Difficulty (1-5)
+            <select
+              name="difficulty"
+              defaultValue={editingAssessment?.difficulty ?? 3}
+            >
+              <option value="1">1 - Easy</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5">5 - Hard</option>
+            </select>
+          </label>
+
+          {assessmentError && <p role="alert" className="muted">{assessmentError}</p>}
+
           <div className="btn-row">
             <button
               className="btn"
               type="button"
-              onClick={() => {
+                            onClick={() => {
+                setAssessmentError("");
                 setAssessmentCourseId(null);
                 setEditingAssessment(null);
               }}
@@ -352,8 +459,8 @@ export default function AcademicIntake() {
               Cancel
             </button>
 
-            <button className="btn primary" type="submit">
-              Save Assessment
+            <button className="btn primary" type="submit" disabled={isSavingAssessment}>
+              {isSavingAssessment ? "Saving..." : "Save Assessment"}
             </button>
           </div>
         </form>
@@ -486,7 +593,7 @@ export default function AcademicIntake() {
         <p className="muted">No courses saved yet. Select Add Course to get started.</p>
       )}
       {!isLoadingCourses && !courseLoadError && courses.length > 0 && (
-        <p className="muted">Course details are saved. Assessments entered here are still session-only.</p>
+                <p className="muted">Confirm an assessment to send it to your study plan.</p>
       )}
 
       <div className="ai-course-list">
@@ -540,7 +647,7 @@ export default function AcademicIntake() {
                 </div>
 
                 <p className="muted">
-                  {assessment.type} · Due {assessment.dueDate} · Weight{" "}
+                                    {assessment.confirmed ? "Confirmed" : "Draft"} · Due {assessment.dueDate} · Weight{" "}
                   {assessment.weight}%
                 </p>
               </div>
