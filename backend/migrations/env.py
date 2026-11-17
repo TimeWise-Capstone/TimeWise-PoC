@@ -14,6 +14,8 @@ from app.infrastructure.models import (  # noqa: F401
     commitment,
     course,
     external_identity,
+    learning_resource,
+    resource_feedback,
     student,
     study_block,
     study_plan,
