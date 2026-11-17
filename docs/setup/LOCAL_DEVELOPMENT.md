@@ -559,9 +559,15 @@ S23 serializes competing same-student PostgreSQL plan-generation requests.
 S24 supplies backend OIDC access-token verification and database-backed
 external identity resolution without a production frontend login or automatic
 account provisioning.
-FA1 assessment/PDF
-intake, FA3 live analytics, and FA4 recommendations remain incomplete;
-do not infer those are integrated simply because FA2 is working.
+FA1 assessment persistence/confirmation and PDF extraction remain incomplete.
+FA3 now reads saved courses, tasks and plans for its read-only workload dashboard;
+FA4 has an authenticated curated keyword recommendation/feedback workflow.
+Neither new functional area has complete live browser/PostgreSQL acceptance
+recorded by the November 17 source checkpoint. Full adaptive FA2 recovery,
+completion/adherence history, ML/embeddings, production IdP and AWS deployment
+also remain outstanding. See
+`docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md` and
+`docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md`.
 
 PDF extraction, a working production frontend login/identity-provider rollout,
 and cloud deployment must not be represented as complete without separate

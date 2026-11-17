@@ -23,66 +23,34 @@ infrastructure.
 
 ## 1. Project Status
 
-**Last reviewed: November 12, 2026 (S24 merged; `develop` at `7d92579`, PR #13)**
+**Last reviewed:** November 17, 2026 — source-only reconciliation of clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea` (212 files).
 
-TimeWise has progressed beyond its original frontend-only
-Inception prototype.
+TimeWise is an integrated **local proof of concept**, not a completed or publicly deployed product. The shared FastAPI application, React UI and PostgreSQL persistence expose implemented workflows with differing levels of end-to-end verification.
 
-The current backend implements:
+### Current implementation by functional area
 
-- Authenticated, student-scoped course persistence
-- Persistent academic tasks and scheduling inputs
-- Student availability and commitments
-- Deterministic academic priority calculation
-- Study-capacity calculation and feasible block allocation
-- Persistent study-plan generation and regeneration
-- PostgreSQL-backed study-plan retrieval
-- Student ownership checks
-- App-scoped database engine/session lifecycle (S22) and same-student PostgreSQL plan-generation serialization (S23)
-- Provider-neutral backend JWT access-token verification and lookup-only external-to-internal student identity mapping (S24)
-- Local-demo-only registration of the unauthenticated planning demonstration endpoint (S24)
-- Automated domain, API, and database integration tests
+| Functional area | Source-backed implementation | Remaining boundary |
+| --- | --- | --- |
+| FA1 — Academic Intake (Marcel) | Authenticated persistent course API and React course page; assessment domain, confirmation service and repository foundation | Assessment creation/confirmation through the current React/API flow, confirmed assessment → FA2 task handoff, and actual PDF extraction are not integrated |
+| FA2 — Scheduling & Recovery (Nawaf) | Student-scoped saved tasks, availability and commitments; deterministic priorities, explanations, capacity-aware study blocks, PostgreSQL study-plan snapshots and saved-plan recovery | Automatic missed-session recovery, manual block edits, plan acceptance and full live cross-FA workflow remain outstanding |
+| FA3 — Student Experience & Analytics (Rowan) | React home and analytics dashboards now request saved courses, tasks and the latest study plan; derive task queues, schedule summaries and seven-day workload heatmaps | No persisted study-session completion/adherence history or real reminder delivery; new browser tests still require execution evidence |
+| FA4 — Recommendations (Zain) | Authenticated resource recommendation/feedback API, curated SQLAlchemy catalog, transparent keyword ranking with fallback, student-owned context lookup, persisted feedback and a connected React request page | Semantic embeddings, feedback-driven reranking and full live browser/PostgreSQL acceptance are not yet established |
 
-These capabilities have been verified through backend tests,
-including a real PostgreSQL HTTP integration workflow.
+Shared infrastructure includes app-scoped SQLAlchemy engine/session lifecycle (S22), PostgreSQL same-student planning serialization (S23), and provider-neutral backend JWT/OIDC validation plus mapped student identities (S24). These **do not constitute** production sign-in, trusted account provisioning or cloud deployment. The unauthenticated demo planning endpoint is mounted only in explicit `development` + `local-demo` mode.
 
-**M8 React persistent planning integration is merged into `develop`.**
+### Architectural Release milestones
 
-The Digital Paper Study Plan page saves scheduling inputs, generates
-and regenerates plans through the persistent API, restores the latest
-saved plan and original explanations after refresh, and blocks
-generation when inputs are unsaved or recovery has failed. The unauthenticated demo
-endpoint is registered **only** with `TIMEWISE_ENVIRONMENT=development` and
-`TIMEWISE_AUTH_MODE=local-demo`; it is absent in staging, production, and
-unconfigured environments.
+| Milestone / workstream | Evidence in this snapshot |
+| --- | --- |
+| M0–M8: foundations, scheduling, persistent React planning | Implemented; historical M8 PostgreSQL/F5 checks documented below |
+| S22–S24: database lifecycle, concurrency and backend identity foundation | Integrated into `develop`; real IdP and browser login remain separate |
+| FA3: saved-plan-backed dashboard | Source integrated on November 17; three new mocked Playwright spec files, **19 defined cases**, not executed as part of this documentation update |
+| FA4: curated recommendation and feedback vertical slice | Source integrated in FastAPI/React; keyword ranker, fallback, resource migration and student-scoped feedback present |
+| FA1: confirmed assessment intake and PDF extraction | Domain/service foundations only; complete live workflow not integrated |
+| M9: autonomous adaptive recovery | Planned, not implemented |
+| AWS production deployment and formal end-user acceptance | Not verified |
 
-The repository is an **integrated PoC under active development**;
-FA1 assessment/PDF intake, FA3 live analytics, FA4 recommendations,
-autonomous missed-session recovery, **live identity-provider setup, frontend
-login, trusted account provisioning**, and public cloud deployment remain
-unfinished or unverified. S24 implements the **backend authentication
-foundation**, not a deployable production sign-in experience.
-
-### Milestone progress
-
-| Milestone                                                | Status                             |
-| -------------------------------------------------------- | ---------------------------------- |
-| M0 — Frontend preservation and architecture foundation   | Implemented                        |
-| M1 — FastAPI backend foundation                          | Implemented                        |
-| M2–M4 — Deterministic scheduling and API foundations     | Implemented at PoC scope           |
-| M6 — Frontend/backend demonstration planning integration | Implemented                        |
-| M7 — PostgreSQL persistence and authenticated APIs       | Implemented and integration-tested |
-| M8 — React persistent planning integration               | **Merged into `develop` (PR #9)**    |
-| S22 — App-scoped SQLAlchemy engine/session lifecycle      | **Merged (PR #11)**                 |
-| S23 — PostgreSQL same-student plan-generation locking     | **Merged (PR #12)**                 |
-| S24 — Provider-neutral backend authentication foundation  | **Merged (PR #13)**; no live IdP   |
-| Local development setup and documentation                | Implemented locally; teammate validation ongoing |
-| M9 — Adaptive recovery workflows                        | Planned / not yet implemented      |
-| Production frontend login, account provisioning and public cloud deployment | Planned / not implemented |
-
-The milestone descriptions above refer to repository
-development work, not formal approval of any graded
-Architectural Release deliverable.
+The current status is a **source-code assessment**, not a declaration of team acceptance, rubric completion, successful live browser tests or production readiness. See [Architectural Release Source Status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) and the [Architectural Release Test Plan](docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md) for evidence, gaps and next checks.
 
 ## 2. Functional Areas
 
@@ -157,6 +125,8 @@ microservices.
 - [ADR-001 — Layered Modular Monolith](docs/architecture/ADR-001-layered-modular-monolith.md)
 - [ADR-002 — Digital Paper UI](docs/architecture/ADR-002-digital-paper-ui.md)
 - [Model-to-Code Traceability](docs/architecture/model-traceability.md)
+- [Architectural Release Source Status — November 17](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md)
+- [Architectural Release Test Plan](docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md)
 - [Priority Policy](docs/architecture/m3-priority-policy.md)
 - [Current architecture overview (V2)](docs/TimeWise%20Software%20System%20Architecture%20V2.png)
 - [Previous architecture overview (V1)](docs/TimeWise%20System%20Architecture%20Diagram%20V1.png)
@@ -165,8 +135,8 @@ microservices.
 
 The architecture PNG is an illustrative implementation-and-roadmap
 overview, **not** the authoritative Visual Paradigm Software System
-Architecture or Deployment Model. Planned FA1/FA3/FA4 elements must
-not be mistaken for running services. The formal Visual Paradigm
+Architecture or Deployment Model. The illustration predates the November 17 FA3/FA4 integrations; use current code and the dated source status
+to distinguish verified implementation from future components. The formal Visual Paradigm
 model remains authoritative for the graded UML deliverables.
 
 Architectural decisions and diagrams must be reconciled with
@@ -435,28 +405,29 @@ These are local development results, not a claim that
 continuous integration, a real OIDC provider, public deployment, or all teammate
 operating systems have been verified.
 
+### November 17 integrated-source checkpoint
+
+- Reviewed **clean `develop` at `de5af28`** (212-file manifest). Relative to the November 17 `41097b7` snapshot, the changes were the FA3 home/analytics pages and three FA3 Playwright spec files; FA1/FA2/FA4 implementation files did not change in that comparison.
+- An isolated backend regression run recorded **395 passed, 14 skipped** against the November 17 source. The skipped tests must not be counted as passes or as live PostgreSQL acceptance.
+- The three new FA3 Playwright spec files define **19 mocked-API cases** (9 dashboard + 4 home + 6 responsive viewport cases); their execution is **not verified by this source dump**.
+- FA4 has API/application/repository/frontend integration and a seeded catalog migration. Previous review used an isolated SQLite migration; actual FA4 PostgreSQL migration and browser request → feedback → refresh require separate verification.
+- No new frontend production-build result, full cross-FA live run, real OIDC login, or public cloud deployment is certified by this documentation checkpoint.
+
+For the versioned per-FA evidence and test matrix see [Source Status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) and [Test Plan](docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md).
+
 ## 10. Current Limitations
 
-The following capabilities remain incomplete or require
-further integration:
+The following remain **unimplemented or incompletely verified** at this checkpoint:
 
-- Production frontend login (Authorization Code + PKCE), real identity-provider
-  integration, trusted account provisioning, deployment-time migration,
-  and production security/operations verification. The S24 **backend**
-  token verifier, identity mapping and dependency integration are implemented.
-- Real PDF upload, extraction and confirmed assessment intake
-  through the current React interface.
-- Automatic missed-session detection, guided recovery actions,
-  manual study-block adjustment and study-plan acceptance; the
-  working regenerate-same-ID flow is the foundation, not all of M9.
-- Full live multi-user browser acceptance and cloud security testing.
-- Complete FA3 analytics backed by live student data.
-- Complete FA4 personalization and recommendation integration.
-- Public cloud deployment and operational verification.
-- Full user acceptance and deployment testing.
+- FA1: HTTP/React assessment creation, update, confirmation and persisted handoff into FA2. The existing course API works; assessment/PDF UI is not a completed intake workflow.
+- FA1: actual PDF parsing/extraction with a review-before-use path.
+- FA2: missed-session detection/recovery, manual study-block adjustment, and explicit plan acceptance. Deterministic plan regeneration is implemented but not equivalent to adaptive recovery.
+- FA3: persisted completion/adherence histories and real reminders. The current seven-day heatmap is computed from **scheduled blocks**, not a claim of completed study time.
+- FA4: semantic embeddings, learned/personalized ranking from stored feedback, and verified live PostgreSQL/browser acceptance. Current keyword ranking and fallback are operational code, not a trained ML recommender.
+- Shared: production frontend login (Authorization Code + PKCE), real IdP connection, trusted account provisioning, cloud operations and public deployment.
+- Verification: new FA3 mocked Playwright specs need an actual run; FA4 and the complete FA1→FA2→FA3/FA4 browser/database flows need documented acceptance evidence.
 
-The current PoC should not be represented as implementing
-every capability defined in the product requirements.
+This is a partial but substantive integrated PoC. Use the [dated source status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) rather than older handoff checklists when preparing report claims.
 
 ## 11. Contribution and Branching Workflow
 

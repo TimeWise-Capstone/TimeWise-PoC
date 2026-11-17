@@ -7,7 +7,22 @@
 
 > **Read this first.** This is an actionable *team coordination proposal* based on the latest shared source dump and verified development logs—not a replacement for the professor's rubric, approved scope, Jira assignments, or the authoritative Visual Paradigm model. Owners should confirm priorities, issue assignments, and the submission date at the next team check-in. **Do not mark work “Done” based only on this document.**
 
-## Current delivery checkpoint — November 12, 2026 (post-S24 merge)
+## Current source checkpoint — November 17, 2026 (`develop` at `de5af28`)
+
+The documentation below was originally a **November 9–12 development handoff**, and its unchecked FA3/FA4 tasks describe a *historical baseline*, not the final November 17 repository. Refer to the dated [Architectural Release source status](../architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md), [model traceability](../architecture/model-traceability.md) and [test plan](../testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md) for current implementation and evidence.
+
+| Champion | Current integrated-source outcome | Still to verify/finish |
+| --- | --- | --- |
+| Marcel (FA1) | Student-owned course persistence and assessment domain/service/repository foundations | Assessment HTTP/React persistence/confirmation and confirmed-assessment handoff; PDF extraction is future work |
+| Nawaf (FA2) | Deterministic scheduling, explainable scores, saved planning input and recovery paths, PostgreSQL concurrency locking | Live cross-FA changed-input regeneration, missed-session recovery and manual scheduling controls |
+| Rowan (FA3) | API-backed dashboard/home page, priority and study-block summaries, seven-day scheduled-workload heatmap; 19 mocked Playwright scenarios authored | Execute Playwright/build, perform live saved-plan browser verification, and retain future labels for completion history/reminders |
+| Zain (FA4) | Resource-recommendation and feedback endpoints, keyword ranking/fallback, curated SQLAlchemy catalogue, React API integration | Verify PostgreSQL migration and end-to-end resource request/feedback recovery; embeddings and feedback-based reranking remain planned |
+
+The November 17 source-only review reported **395 backend tests passed, 14 skipped** in an isolated run; it is not full browser, PostgreSQL or production acceptance. The current code does **not** establish a finished FA1 assessment-to-FA2-to-FA3/FA4 user workflow. This document must not be used to mark Jira work accepted automatically.
+
+The working `develop` documentation update is a deadline-specific integration correction; it does **not** revise the team's long-term PR-review policy or create a new release approval.
+
+## Historical delivery checkpoint — November 12, 2026 (post-S24 merge)
 
 **Latest shared source status:** `develop` synchronized at `7d92579`
 (PR #13). S22 app-scoped SQLAlchemy engine/session lifecycle (PR #11),

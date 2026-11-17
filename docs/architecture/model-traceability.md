@@ -1,8 +1,8 @@
 # TimeWise — Architectural Release Model-to-Code Traceability
 
 **Project:** TimeWise | INFO 49635
-**Reviewed:** November 12, 2026 (post-S24 merge)
-**Reference implementation:** `develop` at `7d92579` (PR #13), retaining historical M8 source evidence at `7a45b86`
+**Reviewed:** November 17, 2026 (FA3/FA4 source reconciliation)
+**Reference implementation:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`; historical M8 source at `7a45b86`
 **Status:** Working traceability baseline; subject to team and Visual Paradigm review
 
 ## 1. Purpose and authoritative models
@@ -75,8 +75,8 @@ the corresponding diagram responsibilities.
 | FA2 scheduling engine           | FA2 structural overview and scheduling interaction   | `backend/app/application/planning/`, `backend/app/domain/planning/`                                                                                                     | Implemented and tested                                                        |
 | FA2 scheduling inputs           | FA2 interaction and persistence collaboration        | `backend/app/api/v1/scheduling_inputs.py`, `backend/app/infrastructure/repositories/scheduling_inputs_writer.py`                                                        | Backend implemented and integration-tested                                    |
 | FA2 persistent study plans      | FA2 planning interaction                             | `backend/app/api/v1/persistent_planning.py`, `backend/app/application/planning/persistent_planning.py`, `backend/app/application/planning/planning_snapshot.py`           | Backend + React integrated, PostgreSQL and F5 recovery verified (PR #9)       |
-| FA3 experience and analytics    | FA3 structural overview                              | `frontend/src/pages/Dashboard.jsx`, `frontend/src/pages/MainDashboard.jsx`                                                                                              | Prototype UI; live analytics integration pending                              |
-| FA4 recommendations             | FA4 structural overview                              | `frontend/src/pages/ResourceRequest.jsx`                                                                                                                                | Prototype UI; recommendation service integration pending                      |
+| FA3 experience and analytics | FA3 structural overview and dashboard interaction | `frontend/src/pages/Dashboard.jsx`, `frontend/src/pages/MainDashboard.jsx`, `frontend/src/services/planningApi.js`, `frontend/e2e/fa3-*.spec.js` | API-backed scheduled-workload dashboard integrated; completion/adherence and reminders pending; mocked browser tests not yet executed |
+| FA4 recommendations | FA4 resource-request collaboration, structural and behavioural views | `backend/app/api/v1/resources.py`, `backend/app/application/resources/`, `backend/app/infrastructure/repositories/resource_catalog.py`, `frontend/src/pages/ResourceRequest.jsx`, `frontend/src/services/resourceApi.js` | Keyword ranker, fallback, catalog and feedback integrated in source; semantic ranking and live PostgreSQL/browser acceptance pending |
 | Student authentication boundary | Shared application/infrastructure architecture | `backend/app/api/v1/auth.py`, `backend/app/security/oidc_tokens.py`, `backend/app/security/oidc_runtime.py`, `backend/app/infrastructure/repositories/external_identity_repository.py` | Local demo and backend OIDC/token verification integrated (S24); real IdP and browser login remain pending |
 | PostgreSQL persistence          | Infrastructure structural overview                   | `backend/app/infrastructure/models/`, `backend/app/infrastructure/repositories/`                                                                                        | Implemented                                                                   |
 | Database migrations             | Deployment and persistence model                     | `backend/migrations/`, `backend/alembic.ini`                                                                                                                            | Implemented; S24 migration validated in isolated PostgreSQL, not yet in `timewise_dev` |
@@ -264,39 +264,28 @@ and object responsibilities with the actual implemented flow.
 
 ## 6. FA3 — Student Experience and Analytics
 
-Current frontend evidence:
+### Implemented FA3 source boundary
 
-- `frontend/src/pages/MainDashboard.jsx`
-- `frontend/src/pages/Dashboard.jsx`
-- `frontend/src/components/Layout.jsx`
+- `frontend/src/pages/Dashboard.jsx` loads `GET /api/v1/courses`, `GET /api/v1/scheduling-inputs/tasks` and `GET /api/v1/planning/plans/latest` through the existing `frontend/src/services/planningApi.js` client.
+- `frontend/src/pages/MainDashboard.jsx` reuses the same data derivations for the home overview; it does not use a separate hardcoded course/task/plan fixture.
+- The pages derive pending/overdue work, a priority queue using the latest saved explanations, today's scheduled blocks, and a seven-day local-time workload heatmap from saved block timestamps. Midnight-crossing blocks are split across local calendar days.
+- Missing plan and partial API failures have explicit loading/error/empty/warning states. A stale saved-plan ranking can persist until the student regenerates a plan.
+- `frontend/e2e/fa3-dashboard.spec.js` (9 cases), `fa3-home.spec.js` (4 cases) and `fa3-responsive.spec.js` (6 viewport cases) provide **19 defined mocked-API Playwright scenarios**. They are authored tests, **not a recorded passing run** in this checkpoint.
 
-The prototype provides a student dashboard and analytics
-interface.
-
-The current source contains demonstration/static data and
-local interface behavior.
-
-A complete live, student-scoped analytics service and
-persistent dashboard integration are not yet verified.
-
-The FA3 structural overview should distinguish the intended
-analytics responsibilities from the current prototype.
+**Not implemented as persisted product data:** completed-session logs, longitudinal adherence/streaks, scheduled reminder delivery or reminder preference persistence. Treat the heatmap as *scheduled workload*, not completed activity. The FA3 structural and behavioural diagrams should reflect the real read-only client-side derivation and explicitly mark future analytics.
 
 ## 7. FA4 — Personalization and Recommendations
 
-Current frontend evidence:
+### Implemented FA4 source boundary
 
-- `frontend/src/pages/ResourceRequest.jsx`
+- `backend/app/api/v1/resources.py` exposes authenticated `POST /api/v1/resources/recommendations`, `POST /api/v1/resources/feedback` and `GET /api/v1/resources/feedback`.
+- `backend/app/application/resources/recommend_resources.py` coordinates retrieval and fallback; `ranking.py` supplies a transparent `KeywordRankingStrategy` based on topic/description terms, optional student-owned course/task context, preferred format and difficulty.
+- `backend/app/application/resources/record_feedback.py` and `backend/app/infrastructure/repositories/resource_feedback_repository.py` persist one feedback entry per student/resource.
+- `backend/app/infrastructure/repositories/resource_catalog.py`, the learning-resource and feedback ORM models, and migration `a4f7c2e91b3d_add_fa4_learning_resources.py` supply a curated, seeded catalogue and storage tables.
+- `frontend/src/pages/ResourceRequest.jsx` and `frontend/src/services/resourceApi.js` invoke these endpoints; resource results and feedback are no longer only static frontend examples.
+- Backend verification specs include `backend/tests/application/test_recommend_resources.py` and `backend/tests/infrastructure/test_resources_http.py`.
 
-The existing interface demonstrates resource requests,
-suggestions and feedback interactions using prototype data.
-
-A production recommendation pipeline, embeddings-backed
-retrieval, persisted feedback and personalized ranking are
-not established by the current code snapshot.
-
-These capabilities should remain marked as planned until
-implemented and tested.
+**Current limits:** ranking is lexical rather than embeddings/ML; saved feedback does not yet modify future ranking; the optional notes field is accepted but not used in the current ranking policy. An isolated SQLite migration check does not establish that the FA4 migration has been applied to the intended PostgreSQL database. Live request → recommendation → feedback → refresh evidence remains to be collected. The FA4 collaboration, structural and behavioural models must identify the current ranker and planned semantic replacement separately.
 
 ## 8. Persistence and student identity
 
@@ -313,6 +302,8 @@ The tracked Alembic migrations establish these tables:
 - `study_plans`
 - `study_blocks`
 - `external_identities` (S24 identity mapping; migration not yet applied to `timewise_dev`)
+- `learning_resources` (FA4 curated resource catalogue; migration present)
+- `resource_feedback` (FA4 per-student resource feedback; migration present)
 
 Migration evidence:
 
@@ -320,6 +311,7 @@ Migration evidence:
 - `backend/migrations/versions/9dcaa9d51f03_add_fa2_scheduling_persistence_tables.py`
 - `backend/migrations/versions/fd390b61a824_add_study_plan_result_snapshot.py`
 - `backend/migrations/versions/61bb8a94db37_add_external_identity_mapping.py`
+- `backend/migrations/versions/a4f7c2e91b3d_add_fa4_learning_resources.py`
 
 Infrastructure evidence:
 
@@ -442,6 +434,20 @@ Skipped PostgreSQL tests are not treated as passed tests.
 The verification results describe reported development checks,
 not formal team acceptance or grading approval.
 
+### November 17 source reconciliation (`develop` at `de5af28`)
+
+| Check | Evidence and limitation |
+| --- | --- |
+| Backend regression | Isolated execution previously recorded **395 passed, 14 skipped**; skipped PostgreSQL-gated cases are not accepted/passed |
+| FA3 browser specifications | Three added Playwright files with **19 defined mocked-API cases**; not executed in this documentation update |
+| FA3 integration | Client code reads persisted courses/tasks/latest saved plan; live browser against PostgreSQL not newly demonstrated |
+| FA4 integration | FastAPI routes, deterministic ranker/fallback, catalog repository, React client, saved feedback present in source |
+| FA4 database migration | New `a4f7c2e91b3d` migration present; isolated SQLite verification reported earlier; **PostgreSQL application not demonstrated** |
+| Final all-FA acceptance | Pending assessment handoff, FA3/FA4 live checks and consolidated evidence |
+| Model evidence | Current Visual Paradigm/VPository revision and final model approval must be verified separately; `.vpp` is not part of this source dump |
+
+This checkpoint **updates, but does not invalidate,** the historical M8 and S22–S24 evidence above. The source presence of a component, a passing isolated test, and a live PostgreSQL/browser demonstration are different evidence levels. See `docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md` for the remaining execution matrix.
+
 ## 11. Open integration and modeling items
 
 - [x] Verify the new M8 development proxy against running FastAPI.
@@ -471,6 +477,13 @@ not formal team acceptance or grading approval.
 - [ ] Record outstanding integration and architectural risks.
 - [ ] Verify the teammate setup instructions from a fresh
       development environment.
+
+- [x] Integrate FA3 read-only course/task/saved-plan dashboard data and scheduled workload heatmap into the shared React code (November 17 source).
+- [x] Integrate FA4 curated keyword retrieval, fallback, resource API and saved feedback into the shared FastAPI/React code (November 17 source).
+- [ ] Execute and record the 19 new FA3 mocked Playwright cases and a new production frontend build.
+- [ ] Run safe, approved FA4 PostgreSQL migration and resource request/feedback browser round-trip verification.
+- [ ] Complete the FA1 assessment API/confirmation and confirmed-assessment-to-FA2 flow, or document its release limitation.
+- [ ] Reconcile FA3/FA4 Visual Paradigm diagrams and final report claims with integrated services; source dump does not contain final VPository revision.
 
 ## 12. Jira and architecture references
 
