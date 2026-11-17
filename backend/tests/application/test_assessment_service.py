@@ -1,4 +1,5 @@
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -95,6 +96,27 @@ def test_student_can_confirm_own_assessment() -> None:
     assert repository.get_for_student(
         STUDENT_A, assessment.id
     ) == confirmed
+
+
+def test_student_edit_persists_through_repository() -> None:
+    repository = FakeAssessmentRepository()
+    assessment = make_assessment()
+    repository.add(STUDENT_A, assessment)
+    edited_input = replace(
+        assessment,
+        title="Updated Midterm Exam",
+        weight_percent=Decimal("35"),
+        difficulty=4,
+    )
+
+    result = AssessmentService(repository).update_assessment(
+        STUDENT_A, edited_input
+    )
+
+    assert result.title == "Updated Midterm Exam"
+    assert repository.save_count == 1
+    assert repository.get_for_student(STUDENT_A, assessment.id) == result
+    assert result.confirmed is False
 
 
 def test_confirmation_is_idempotent() -> None:

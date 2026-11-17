@@ -1,5 +1,7 @@
 # TimeWise — Architectural Release Model-to-Code Traceability
 
+> **S25 source/verification update (November 17):** This model-to-code table now reflects the FA1 assessment router and confirmation-to-FA2 task handoff. Local validation is recorded in [S25 validation](S25_VALIDATION_2026-11-17.md). Formal Visual Paradigm/model approval remains the FA owners responsibility.
+
 **Project:** TimeWise | INFO 49635
 **Reviewed:** November 17, 2026 (FA3/FA4 source reconciliation)
 **Reference implementation:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`; historical M8 source at `7a45b86`
@@ -70,16 +72,16 @@ the corresponding diagram responsibilities.
 | Design subject                  | Visual Paradigm target                               | Implementation evidence                                                                                                                                                 | Current status                                                                |
 | ------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Common UI shell                 | UI structural overview and system architecture       | `frontend/src/App.jsx`, `frontend/src/components/Layout.jsx`                                                                                                            | Implemented                                                                   |
-| FA1 course management           | FA1 structural overview                              | `backend/app/api/v1/courses.py`, `backend/app/domain/academic/course.py`, `frontend/src/pages/AcademicIntake.jsx`                                                       | Course persistence and React integration implemented; assessment workflow pending |
-| FA1 assessment confirmation     | FA1 structural overview and confirmation interaction | `backend/app/domain/academic/assessment.py`, `backend/app/application/intake/assessment_service.py`, `backend/app/infrastructure/repositories/assessment_repository.py` | Domain, service and persistence implemented; complete intake workflow pending |
+| FA1 course management | FA1 structural overview | `backend/app/api/v1/courses.py`, `backend/app/api/v1/assessments.py`, `frontend/src/pages/AcademicIntake.jsx` | Courses and persistent assessments connected through authenticated React/API; edit persistence locally verified |
+| FA1 assessment confirmation | FA1 structural overview and confirmation interaction | `backend/app/api/v1/assessments.py`, `backend/app/application/intake/assessment_service.py`, `backend/app/application/planning/task_factory.py`, `backend/tests/test_assessments_api.py` | Confirm endpoint creates deterministic FA2 task; backend handoff regression passed; owner sign-off pending |
 | FA2 scheduling engine           | FA2 structural overview and scheduling interaction   | `backend/app/application/planning/`, `backend/app/domain/planning/`                                                                                                     | Implemented and tested                                                        |
 | FA2 scheduling inputs           | FA2 interaction and persistence collaboration        | `backend/app/api/v1/scheduling_inputs.py`, `backend/app/infrastructure/repositories/scheduling_inputs_writer.py`                                                        | Backend implemented and integration-tested                                    |
 | FA2 persistent study plans      | FA2 planning interaction                             | `backend/app/api/v1/persistent_planning.py`, `backend/app/application/planning/persistent_planning.py`, `backend/app/application/planning/planning_snapshot.py`           | Backend + React integrated, PostgreSQL and F5 recovery verified (PR #9)       |
-| FA3 experience and analytics | FA3 structural overview and dashboard interaction | `frontend/src/pages/Dashboard.jsx`, `frontend/src/pages/MainDashboard.jsx`, `frontend/src/services/planningApi.js`, `frontend/e2e/fa3-*.spec.js` | API-backed scheduled-workload dashboard integrated; completion/adherence and reminders pending; mocked browser tests not yet executed |
-| FA4 recommendations | FA4 resource-request collaboration, structural and behavioural views | `backend/app/api/v1/resources.py`, `backend/app/application/resources/`, `backend/app/infrastructure/repositories/resource_catalog.py`, `frontend/src/pages/ResourceRequest.jsx`, `frontend/src/services/resourceApi.js` | Keyword ranker, fallback, catalog and feedback integrated in source; semantic ranking and live PostgreSQL/browser acceptance pending |
+| FA3 experience and analytics | FA3 structural overview and dashboard interaction | `frontend/src/pages/Dashboard.jsx`, `frontend/src/pages/MainDashboard.jsx`, `frontend/src/services/planningApi.js`, `frontend/e2e/fa3-*.spec.js` | Saved-data workload dashboard and heatmap connected; mocked browser cases passed; completed-session history/reminders deferred |
+| FA4 recommendations | FA4 resource-request collaboration and behavioural views | `backend/app/api/v1/resources.py`, `backend/app/application/resources/`, `frontend/src/pages/ResourceRequest.jsx` | Keyword ranking and fallback connected; local PostgreSQL at FA4 migration head and feedback retrieval verified; semantic ranking and full acceptance pending |
 | Student authentication boundary | Shared application/infrastructure architecture | `backend/app/api/v1/auth.py`, `backend/app/security/oidc_tokens.py`, `backend/app/security/oidc_runtime.py`, `backend/app/infrastructure/repositories/external_identity_repository.py` | Local demo and backend OIDC/token verification integrated (S24); real IdP and browser login remain pending |
 | PostgreSQL persistence          | Infrastructure structural overview                   | `backend/app/infrastructure/models/`, `backend/app/infrastructure/repositories/`                                                                                        | Implemented                                                                   |
-| Database migrations             | Deployment and persistence model                     | `backend/migrations/`, `backend/alembic.ini`                                                                                                                            | Implemented; S24 migration validated in isolated PostgreSQL, not yet in `timewise_dev` |
+| Database migrations | Deployment and persistence model | `backend/migrations/`, `backend/alembic.ini` | Local `timewise_dev` verified at `a4f7c2e91b3d` on November 17; backed up before upgrade |
 | Development deployment          | Deployment Model                                     | `compose.yaml`, `.env.example`, `frontend/vite.config.js`                                                                                                               | Local browser/Vite, FastAPI, PostgreSQL startup and auth proxy verified       |
 
 The implementation paths describe actual repository locations.
@@ -110,16 +112,12 @@ planning-related application logic.
 ### Important boundary
 
 The Academic Intake React page now loads and saves student-owned
-courses through the authenticated API. Assessment candidates and
-PDF selection remain prototype/local rather than a confirmed,
-persisted intake workflow.
-
-A complete PDF extraction, assessment confirmation, and
-persistent frontend-to-backend intake workflow has not yet
-been demonstrated.
-
-The existence of assessment domain and persistence components
-does not mean the complete FA1 use case is integrated.
+courses and assessments through authenticated APIs. Draft edits
+persist across browser refreshes in the S25 local developer check.
+The confirmation endpoint persists the confirmed assessment and
+creates a deterministic, linked FA2 academic task; its regression
+coverage passed. The full PDF upload/extraction use case remains
+unimplemented, and independent/owner acceptance is still pending.
 
 ### FA1-to-FA2 contract
 
@@ -285,7 +283,7 @@ and object responsibilities with the actual implemented flow.
 - `frontend/src/pages/ResourceRequest.jsx` and `frontend/src/services/resourceApi.js` invoke these endpoints; resource results and feedback are no longer only static frontend examples.
 - Backend verification specs include `backend/tests/application/test_recommend_resources.py` and `backend/tests/infrastructure/test_resources_http.py`.
 
-**Current limits:** ranking is lexical rather than embeddings/ML; saved feedback does not yet modify future ranking; the optional notes field is accepted but not used in the current ranking policy. An isolated SQLite migration check does not establish that the FA4 migration has been applied to the intended PostgreSQL database. Live request → recommendation → feedback → refresh evidence remains to be collected. The FA4 collaboration, structural and behavioural models must identify the current ranker and planned semantic replacement separately.
+**Current limits:** ranking is lexical rather than embeddings/ML; saved feedback does not yet modify future ranking; the optional notes field is accepted but not used in the current ranking policy. The November 17 local `timewise_dev` migration reached `a4f7c2e91b3d` with 43 catalogue resources; this is not production deployment. Live request → recommendation → feedback → refresh evidence remains to be collected. The FA4 collaboration, structural and behavioural models must identify the current ranker and planned semantic replacement separately.
 
 ## 8. Persistence and student identity
 
@@ -301,7 +299,7 @@ The tracked Alembic migrations establish these tables:
 - `commitments`
 - `study_plans`
 - `study_blocks`
-- `external_identities` (S24 identity mapping; migration not yet applied to `timewise_dev`)
+- `external_identities` (S24 identity mapping; verified in migrated local `timewise_dev` November 17)
 - `learning_resources` (FA4 curated resource catalogue; migration present)
 - `resource_feedback` (FA4 per-student resource feedback; migration present)
 

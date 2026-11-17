@@ -23,7 +23,7 @@ infrastructure.
 
 ## 1. Project Status
 
-**Last reviewed:** November 17, 2026 — source-only reconciliation of clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea` (212 files).
+**Last reviewed:** November 17, 2026 — implementation baseline `0769ac63` plus local S25 FA1 stabilization. Verification: 417 backend passed / 14 skipped, 43 Playwright passed, production build passed. Formal team acceptance pending. See [S25 validation](docs/architecture/S25_VALIDATION_2026-11-17.md).
 
 TimeWise is an integrated **local proof of concept**, not a completed or publicly deployed product. The shared FastAPI application, React UI and PostgreSQL persistence expose implemented workflows with differing levels of end-to-end verification.
 
@@ -31,10 +31,10 @@ TimeWise is an integrated **local proof of concept**, not a completed or publicl
 
 | Functional area | Source-backed implementation | Remaining boundary |
 | --- | --- | --- |
-| FA1 — Academic Intake (Marcel) | Authenticated persistent course API and React course page; assessment domain, confirmation service and repository foundation | Assessment creation/confirmation through the current React/API flow, confirmed assessment → FA2 task handoff, and actual PDF extraction are not integrated |
+| FA1 — Academic Intake (Marcel) | Authenticated persistent courses and assessments; FA1 React CRUD/confirmation; confirmed assessment creates an FA2 academic task; edit persistence regression locally verified | PDF upload/extraction and formal FA-owner/independent-user acceptance remain outstanding |
 | FA2 — Scheduling & Recovery (Nawaf) | Student-scoped saved tasks, availability and commitments; deterministic priorities, explanations, capacity-aware study blocks, PostgreSQL study-plan snapshots and saved-plan recovery | Automatic missed-session recovery, manual block edits, plan acceptance and full live cross-FA workflow remain outstanding |
-| FA3 — Student Experience & Analytics (Rowan) | React home and analytics dashboards now request saved courses, tasks and the latest study plan; derive task queues, schedule summaries and seven-day workload heatmaps | No persisted study-session completion/adherence history or real reminder delivery; new browser tests still require execution evidence |
-| FA4 — Recommendations (Zain) | Authenticated resource recommendation/feedback API, curated SQLAlchemy catalog, transparent keyword ranking with fallback, student-owned context lookup, persisted feedback and a connected React request page | Semantic embeddings, feedback-driven reranking and full live browser/PostgreSQL acceptance are not yet established |
+| FA3 — Student Experience & Analytics (Rowan) | API-backed home/analytics dashboard, planned workload heatmap; applicable mocked Playwright tests passed in the 43-test run | Completion/adherence history and reminder delivery remain future work; full live multi-FA acceptance pending |
+| FA4 — Recommendations (Zain) | Authenticated recommendation/feedback endpoints, keyword ranking and fallback, 43-resource PostgreSQL catalogue, saved feedback and React page | Semantic embeddings, feedback-driven reranking, independent-user acceptance and full cross-FA demonstration remain outstanding |
 
 Shared infrastructure includes app-scoped SQLAlchemy engine/session lifecycle (S22), PostgreSQL same-student planning serialization (S23), and provider-neutral backend JWT/OIDC validation plus mapped student identities (S24). These **do not constitute** production sign-in, trusted account provisioning or cloud deployment. The unauthenticated demo planning endpoint is mounted only in explicit `development` + `local-demo` mode.
 
@@ -44,9 +44,9 @@ Shared infrastructure includes app-scoped SQLAlchemy engine/session lifecycle (S
 | --- | --- |
 | M0–M8: foundations, scheduling, persistent React planning | Implemented; historical M8 PostgreSQL/F5 checks documented below |
 | S22–S24: database lifecycle, concurrency and backend identity foundation | Integrated into `develop`; real IdP and browser login remain separate |
-| FA3: saved-plan-backed dashboard | Source integrated on November 17; three new mocked Playwright spec files, **19 defined cases**, not executed as part of this documentation update |
+| FA3: saved-plan-backed dashboard | Integrated; mocked browser coverage passed in local 43-test Playwright run (separate from real database end-to-end acceptance) |
 | FA4: curated recommendation and feedback vertical slice | Source integrated in FastAPI/React; keyword ranker, fallback, resource migration and student-scoped feedback present |
-| FA1: confirmed assessment intake and PDF extraction | Domain/service foundations only; complete live workflow not integrated |
+| FA1: confirmed assessment intake and PDF extraction | Manual assessment CRUD/confirmation and FA2 task handoff implemented; edit persistence locally verified; PDF extraction deferred |
 | M9: autonomous adaptive recovery | Planned, not implemented |
 | AWS production deployment and formal end-user acceptance | Not verified |
 
@@ -419,13 +419,13 @@ For the versioned per-FA evidence and test matrix see [Source Status](docs/archi
 
 The following remain **unimplemented or incompletely verified** at this checkpoint:
 
-- FA1: HTTP/React assessment creation, update, confirmation and persisted handoff into FA2. The existing course API works; assessment/PDF UI is not a completed intake workflow.
+- FA1: full PDF upload, extraction and review-before-confirmation; manual assessment CRUD and confirmation are implemented, with edit persistence locally verified.
 - FA1: actual PDF parsing/extraction with a review-before-use path.
 - FA2: missed-session detection/recovery, manual study-block adjustment, and explicit plan acceptance. Deterministic plan regeneration is implemented but not equivalent to adaptive recovery.
 - FA3: persisted completion/adherence histories and real reminders. The current seven-day heatmap is computed from **scheduled blocks**, not a claim of completed study time.
-- FA4: semantic embeddings, learned/personalized ranking from stored feedback, and verified live PostgreSQL/browser acceptance. Current keyword ranking and fallback are operational code, not a trained ML recommender.
+- FA4: semantic embeddings and learned ranking from stored feedback remain unimplemented. Local PostgreSQL schema/catalog and feedback retrieval were verified, but full end-to-end and independent-user acceptance remain outstanding.
 - Shared: production frontend login (Authorization Code + PKCE), real IdP connection, trusted account provisioning, cloud operations and public deployment.
-- Verification: new FA3 mocked Playwright specs need an actual run; FA4 and the complete FA1→FA2→FA3/FA4 browser/database flows need documented acceptance evidence.
+- Verification: 43 Playwright tests passed (mocked browser coverage plus two stateless live scheduler API checks). Formal independent-user and complete FA1→FA2→FA3/FA4 real-database acceptance remain outstanding; most recent saved plan has zero study blocks.
 
 This is a partial but substantive integrated PoC. Use the [dated source status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) rather than older handoff checklists when preparing report claims.
 
