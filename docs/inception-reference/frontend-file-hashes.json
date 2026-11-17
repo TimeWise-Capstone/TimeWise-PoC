@@ -1,0 +1,22 @@
+{
+  "source": "User-uploaded pspi(2).zip snapshot; not current GitHub main",
+  "files": {
+    "index.html": "18ac745b2c8ea0cec9d97939173270c177340a4d8ec8230b5ef253229775df04",
+    "package-lock.json": "cd4f9e22ec22cd6b05e4fb42bc013db2b703a8237a1ebf83d14fccf01a18440c",
+    "package.json": "4cf957c1194c2c06f573b83111bf3e4ce9974cf037d53faabf40e1cf647ef108",
+    "src/App.jsx": "7669e41cbf30979775d69510fb85f8e53f22c2e380c359ac4db683061decde2b",
+    "src/components/Layout.jsx": "bd43bd33536a97b51f0f5acbc9c2e14e87de823889f8b7855c86fe36556137ae",
+    "src/main.jsx": "bcb9c660709525bc6650d8c8083b7af3f22c4a81ef189c80eaac505041e7be7f",
+    "src/pages/AcademicIntake.css": "2251269ff830f8dec1a41f2a3972688d58ce3c04ae7a1800859f99e858d1fa5b",
+    "src/pages/AcademicIntake.jsx": "19bbd1fe8ae1d7fc7636ba6738d312781b5261f6c397cdb38c163b1e4a974bef",
+    "src/pages/Dashboard.jsx": "18c4d9227e7b0c1aa18e300674a33a6d7f57a5a1f17fea292abcb1822fee9ba2",
+    "src/pages/MainDashboard.jsx": "ed0d829af7b0a4610210947a8c8a98d207045e4adb9cf0358d5758282b7282db",
+    "src/pages/ResourceRequest.css": "6bbcc3a5c49503295fbf287b16e3a4fb800e3022e05fb5eb1dc242bdcb752c43",
+    "src/pages/ResourceRequest.jsx": "2accecd6eeb5e46da2dab8ffce4a771ce442a3e1298ad6f1a11ace20420cd296",
+    "src/pages/TaskPriority.css": "32165c3217d69ef63eca4e92c0e0984466b3efb328ba94a1246f692e3f6f63bb",
+    "src/pages/TaskPriority.jsx": "061c8edde7211a2d6a7e2bd5e8a4a4705c95bd531fcf10e0b5c6026d27bbe9cd",
+    "src/pages.js": "83236872fe9c5c4f6b80c142ce0d402f329f752c3e89052dc1358b9b4e99deeb",
+    "src/styles.css": "2a088ce5fdb02c038327d79267968da799d83f2bb8992b83482345a62dac6269",
+    "vite.config.js": "cc7bbf633fb8eca24dee5c645027f8741d1a79e8ae84734965bf21cb3cc406ea"
+  }
+}

@@ -1,0 +1,76 @@
+# Frontend dependencies/output
+**/node_modules/
+**/dist/
+**/build/
+**/coverage/
+**/.vite/
+**/.next/
+# Python caches/environments
+**/__pycache__/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.venv/
+**/venv/
+*.py[cod]
+.coverage
+htmlcov/
+# Secrets and local environment values (allow templates)
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!**/.env.example
+!**/.env.sample
+*.pem
+*.key
+*.p12
+*.pfx
+# Runtime and local data
+**/uploads/
+**/private/
+*.sqlite3
+*.db
+*.dump
+*.backup
+# IDE and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+# VP binary model is managed in VPository, not Git
+*.vpp
+# Generated source-dump outputs
+full_src_dump_*.txt
+full_src_dump_*.manifest.json
+# Playwright test artifacts
+**/playwright-report/
+**/test-results/
+**/blob-report/
+
+# Additional local environment naming conventions
+*.env
+*.env.*
+!*.env.example
+!*.env.sample
+!*.env.template
+.envrc
+
+# Developer-specific Docker Compose overrides
+# Keep compose.yaml and Dockerfiles tracked.
+compose.override.yml
+compose.override.yaml
+docker-compose.override.yml
+docker-compose.override.yaml
+compose.local.yml
+compose.local.yaml
+docker-compose.local.yml
+docker-compose.local.yaml
+
+# Local PostgreSQL bind-mount directories
+# The shared development configuration uses a Docker named volume.
+**/pgdata/
+**/postgres-data/
+**/postgres_data/
