@@ -138,3 +138,34 @@ export function getPersistentStudyPlan(planId) {
 export function getLatestPersistentStudyPlan() {
   return requestJson("/planning/plans/latest");
 }
+
+// FA1 assessments
+
+export function listAssessments(courseId) {
+  return requestJson(`/courses/${encodeURIComponent(courseId)}/assessments`);
+}
+
+export function saveAssessment(courseId, assessmentId, assessment) {
+  return putJson(
+    `/courses/${encodeURIComponent(courseId)}/assessments/${encodeURIComponent(assessmentId)}`,
+    assessment,
+  );
+}
+
+export function confirmAssessment(courseId, assessmentId) {
+  return requestJson(
+    `/courses/${encodeURIComponent(courseId)}/assessments/${encodeURIComponent(assessmentId)}/confirm`,
+    { method: "POST" },
+  );
+}
+
+export async function deleteAssessment(courseId, assessmentId) {
+  const response = await fetch(
+    `/api/v1/courses/${encodeURIComponent(courseId)}/assessments/${encodeURIComponent(assessmentId)}`,
+    { method: "DELETE" },
+  );
+
+  if (!response.ok) {
+    throw new Error(`Could not delete assessment (HTTP ${response.status}).`);
+  }
+}
