@@ -1,5 +1,7 @@
 # TimeWise — Architectural Release Test Plan (Working Baseline)
 
+> **S25 execution update (November 17, 2026):** See [S25 validation evidence](../architecture/S25_VALIDATION_2026-11-17.md). The earlier `de5af28` checkpoint and its pending statements are historical; 417 backend tests passed (14 skipped), the build passed and 43 Playwright tests passed. FA1 edit persistence was checked against the local database. This is not formal team or independent-user acceptance.
+
 **Checkpoint:** November 17, 2026
 **Reference:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`
 **Coordinator:** To be confirmed by the team; FA owners provide case-specific evidence.
@@ -24,22 +26,22 @@ Out of scope as completed features: production AWS deployment, live OIDC/PKCE lo
 | ID | Workflow | Expected outcome | Evidence status at checkpoint |
 | --- | --- | --- | --- |
 | FA1-01 | Save and reload a course | Same student retrieves course; another student cannot access it | Course API/backend test coverage exists; live cross-FA run pending |
-| FA1-02 | Create, edit and confirm an assessment | Assessment persists after refresh; confirmation gates FA2 intake | **Not fully implemented; cannot pass as current end-to-end case** |
+| FA1-02 | Create, edit and confirm an assessment | Assessment persists after refresh; confirmation gates FA2 intake | Implemented; edit persisted after local browser refresh; backend confirmation/handoff regression passed; independent end-to-end handoff sign-off pending |
 | FA1-03 | Upload, extract, review and confirm PDF candidate | Candidate is corrected and explicitly confirmed before scheduling | **Planned, not implemented** |
 | FA2-01 | Rank tasks and explain scores | Deterministic contribution reasons and stable priority order | Backend tests implemented and part of passing isolated suite |
 | FA2-02 | Allocate feasible time | No scheduled block overlaps confirmed commitments or exceeds deadline/capacity | Backend tests implemented; historical PostgreSQL evidence exists |
 | FA2-03 | Generate, reload and regenerate a persistent plan | Saved blocks, priority reasons and allocations persist after F5 | Historical November 9 single-student PostgreSQL/browser demonstration; new full scenario pending |
 | FA2-04 | Missed-session adaptive recovery and manual adjustment | Recovery respects availability and student decisions | **Planned, not implemented** |
-| FA3-01 | Dashboard uses saved courses, tasks and plan | Values match APIs, not hardcoded sample data | New mocked Playwright spec exists; **execution pending** |
-| FA3-02 | Missing plan and API failure | Accessible empty, error and partial-data states | New mocked Playwright spec exists; **execution pending** |
-| FA3-03 | Seven-day heatmap and responsive views | Scheduled-minute totals split across midnight; no horizontal overflow at phone/tablet/desktop | New mocked Playwright specs exist; **execution pending** |
+| FA3-01 | Dashboard uses saved courses, tasks and plan | Values match APIs, not hardcoded sample data | Mocked Playwright cases passed in the S25 43-test browser suite; independent real-data acceptance pending |
+| FA3-02 | Missing plan and API failure | Accessible empty, error and partial-data states | Mocked Playwright cases passed in S25 |
+| FA3-03 | Seven-day heatmap and responsive views | Scheduled-minute totals split across midnight; no horizontal overflow at phone/tablet/desktop | Mocked Playwright cases passed in S25 |
 | FA3-04 | Completed-session adherence/reminders | Persisted completion records and actual delivery | **Planned, not implemented** |
 | FA4-01 | Request relevant resources | Typed authenticated response, deterministic ranking and source URLs | Backend test coverage exists; live browser/PostgreSQL evidence pending |
 | FA4-02 | Unmatched topic | Explicitly identified general fallback, not fabricated personalized match | Backend test coverage exists; live browser/PostgreSQL evidence pending |
-| FA4-03 | Save feedback and reload | Student-scoped feedback persists, no duplicate per resource | Backend test coverage exists; PostgreSQL/browser round-trip pending |
+| FA4-03 | Save feedback and reload | Student-scoped feedback persists, no duplicate per resource | Backend regression passed; local PostgreSQL returned 1 saved feedback item; independent browser acceptance pending |
 | SEC-01 | Student authorization isolation | Missing/invalid token rejected; cross-student IDs hidden | Backend security coverage exists; production IdP setup not complete |
-| DB-01 | Apply FA4 migration in safe test database | Schema at `a4f7c2e91b3d`, active curated catalogue available | Isolated SQLite migration reported; **PostgreSQL verification pending** |
-| SYS-01 | FA1 → FA2 → FA3/FA4 demonstration | A confirmed assessment drives real plan, dashboard and resource context | **Blocked by missing FA1 assessment API/handoff** |
+| DB-01 | Apply FA4 migration in safe test database | Schema at `a4f7c2e91b3d`, active curated catalogue available | PASS in backed-up local `timewise_dev`; migrated to head with 43 learning resources; not production deployment |
+| SYS-01 | FA1 → FA2 → FA3/FA4 demonstration | A confirmed assessment drives real plan, dashboard and resource context | Partial: assessment edit/refresh and saved feedback retrieval observed; latest saved plan has 0 blocks. Full nonzero-block linked student journey and independent-user acceptance pending |
 
 ## 4. Reported verification history (not newly rerun by this plan)
 
@@ -55,10 +57,10 @@ For each executed case, record: **case ID, tester, date/time, source commit, env
 | Checkpoint | Outcome | Evidence link / owner |
 | --- | --- | --- |
 | Backend regression at `de5af28` | Previously reported: 395 passed, 14 skipped | Attach preserved output / Nawaf or test coordinator |
-| FA3 mocked Playwright at `de5af28` | **Not yet recorded as run** | Rowan |
-| Frontend production build at `de5af28` | **Not yet recorded as run** | Rowan |
-| FA4 browser + PostgreSQL feedback round trip | **Pending** | Zain |
-| FA1 persisted assessment flow | **Not integrated** | Marcel |
+| FA3 mocked Playwright at `de5af28` | Historical source-only baseline; newer S25 browser suite passed 43/43 (includes FA3 mocked tests) | S25 local output / Nawaf |
+| Frontend production build at `de5af28` | New S25 Vite production build passed (48 modules) | S25 local output / Nawaf |
+| FA4 browser + PostgreSQL feedback round trip | One feedback record retrieved from local PostgreSQL; full independent browser scenario pending | S25 local output / Zain review pending |
+| FA1 persisted assessment flow | Assessment edit persisted after local refresh; FA2 task handoff covered by backend regression; owner acceptance pending | S25 local output / Marcel review pending |
 | Full workflow, model and report sign-off | **Pending** | Team / release coordinator |
 
 ## 6. Acceptance criteria and ownership

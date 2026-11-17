@@ -1,0 +1,391 @@
+# TimeWise — API Contracts and Cross-Functional Integration Matrix
+
+**Project:** TimeWise | INFO 49635 — Capstone Architectural Release
+**Document owner:** Nawaf (FA2 / software architecture and integration coordination)
+**Reviewers:** Marcel (FA1), Nawaf (FA2), Rowan (FA3), Zain (FA4)
+**Status:** Source-reviewed contract; local stabilization tests executed; FA-owner sign-off pending.
+
+**Baseline:** `develop` commit `0769ac63d77bf4587d22d3d8937fa482bc5c37a6`, plus changes on `fix/fa1-assessment-persistence-and-acceptance` (not yet merged).
+
+**Local verification (November 17, 2026):** Backend 417 passed / 14 skipped; React production build passed; Playwright 43 passed (including 2 stateless live scheduler API checks). `timewise_dev` Alembic head `a4f7c2e91b3d`, with 43 seeded resources; FA1 edits survived browser refresh; resource feedback was retrievable. See [S25 validation record](S25_VALIDATION_2026-11-17.md).
+
+**Repository location:** `docs/architecture/API_CONTRACT_MATRIX.md`
+**Related Jira:** [TIM-225](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-225) · [TIM-226](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-226) · [TIM-38](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-38)
+
+> **Evidence boundary:** The route and schema inventory is grounded in the November 17 source snapshot; validation results refer to the subsequent local stabilization branch. The backend suite skipped 14 opt-in tests. The 43 Playwright results combine mocked browser tests and two stateless live API checks, not 43 full PostgreSQL browser journeys. Team sign-off, independent-user testing, deployment and complete nonzero-block scheduling acceptance remain outstanding.
+
+---
+
+## 1. Purpose, scope, and architecture
+
+This document identifies the HTTP contracts and internal integration boundaries used by TimeWise's four functional areas (FAs). It records which interfaces are implemented, how student identity and authorization are applied, how clients and other FAs consume the data, and which integrations remain proposed. It provides traceability evidence for TIM-225, TIM-226 and TIM-38 without replacing the approved UML diagrams or the API's generated OpenAPI specification.
+
+TimeWise is a **four-layer modular monolith**, not four independently deployed microservices:
+
+| Layer | Contract responsibility | Representative source |
+| --- | --- | --- |
+| User interface | React pages and typed-by-convention HTTP clients; no bearer tokens hard-coded into React | `frontend/src/pages/`, `frontend/src/services/planningApi.js`, `frontend/src/services/resourceApi.js` |
+| Application logic | FastAPI controllers, Pydantic validation, use-case orchestration, authentication dependency, application-owned repository ports | `backend/app/api/v1/`, `backend/app/application/` |
+| Domain | Deterministic priority, study capacity, allocation, academic and recommendation business rules | `backend/app/domain/` |
+| Infrastructure | SQLAlchemy repositories and PostgreSQL persistence; application-scoped engine, request-scoped sessions and migrations | `backend/app/infrastructure/`, `backend/migrations/` |
+
+**Primary protocol:** JSON over HTTP. Endpoints in this document use the `/api/v1` prefix unless marked otherwise.
+
+**Routes are assembled in:** `backend/app/main.py`. The source registers course, **assessment**, scheduling-input, persistent-planning, resource-recommendation and shared-health routers. The unauthenticated planning-demo router is conditionally registered only in the specified local development mode.
+
+**Diagram reference:** [TimeWise shared VPository publication](https://online.visual-paradigm.com/w/qpelfemc/vpp-publish/TimeWise-Capstone/timewise-capstone/). Relevant model subjects include **Software System Architecture — Team**, **API & Use-Case Orchestration — Structural Overview — Team**, **Student Web Interface — Structural Overview — Team**, **FA2 Scheduling & Adaptive Planning Domain Structural Overview**, and **Generate and Adapt an Explainable Study Plan** (Collaboration, Structural and Behavioural Overviews). Refer to the native VPository diagrams for authoritative model details; this file records their code-facing boundaries.
+
+### Implementation-status vocabulary
+
+- **Implemented (source):** route and supporting code are present and registered in the inspected `develop` snapshot.
+- **Connected (source):** a React client/page imports and calls the corresponding shared API function; this is not by itself a fresh live end-to-end test.
+- **Available for reuse:** an existing API is available to another FA, even if that FA has not integrated it into its own user flow.
+- **Partial / internal:** domain or application functionality exists but a complete public HTTP/UI workflow does not.
+- **Planned / not registered:** no corresponding route is registered in the inspected application.
+
+## 2. Registered HTTP endpoint inventory
+
+**Always-registered application routes: 20** (7 FA1 + 9 FA2 + 3 FA4 + 1 shared health). FastAPI framework-provided documentation/OpenAPI URLs are not counted here.
+
+| FA / owner | Method | HTTP path | Request model / input | Response model | Source-visible status |
+| --- | --- | --- | --- | --- | --- |
+| Shared | `GET` | `/api/v1/health` | None | `HealthResponse` | Implemented; does not use student auth |
+| FA1 / Marcel | `PUT` | `/api/v1/courses/{course_id}` | `course_id: UUID`; `SaveCourseRequest` | `CourseResponse` | Implemented; connected to Academic Intake |
+| FA1 / Marcel | `GET` | `/api/v1/courses` | None | `list[CourseResponse]` | Implemented; shared consumer endpoint |
+| FA1 / Marcel | `GET` | `/api/v1/courses/{course_id}` | `course_id: UUID` | `CourseResponse` | Implemented |
+| FA1 / Marcel | `GET` | `/api/v1/courses/{course_id}/assessments` | `course_id: UUID` | `list[AssessmentResponse]` | Registered; React-integrated in source |
+| FA1 / Marcel | `PUT` | `/api/v1/courses/{course_id}/assessments/{assessment_id}` | UUID path IDs; `SaveAssessmentRequest` | `AssessmentResponse` | Registered; edit persistence fixed; regression and local refresh verified |
+| FA1 / Marcel | `POST` | `/api/v1/courses/{course_id}/assessments/{assessment_id}/confirm` | UUID path IDs; no body | `ConfirmAssessmentResponse` | Registered; creates FA2 task on confirmation |
+| FA1 / Marcel | `DELETE` | `/api/v1/courses/{course_id}/assessments/{assessment_id}` | UUID path IDs; no body | HTTP `204` / no body | Registered; rejects confirmed assessment deletion with 409 |
+| FA2 / Nawaf | `PUT` | `/api/v1/scheduling-inputs/tasks/{task_id}` | `task_id: UUID`; `SaveAcademicTaskRequest` | `AcademicTaskResponse` | Implemented; connected to Study Plan |
+| FA2 / Nawaf | `GET` | `/api/v1/scheduling-inputs/tasks` | None | `list[AcademicTaskResponse]` | Implemented; consumed by FA2/FA3/FA4 |
+| FA2 / Nawaf | `PUT` | `/api/v1/scheduling-inputs/availability/{window_id}` | `window_id: UUID`; `SaveAvailabilityRequest` | `AvailabilityResponse` | Implemented; connected to Study Plan |
+| FA2 / Nawaf | `GET` | `/api/v1/scheduling-inputs/availability` | None | `list[AvailabilityResponse]` | Implemented |
+| FA2 / Nawaf | `PUT` | `/api/v1/scheduling-inputs/commitments/{commitment_id}` | `commitment_id: UUID`; `SaveCommitmentRequest` | `CommitmentResponse` | Implemented; connected to Study Plan |
+| FA2 / Nawaf | `GET` | `/api/v1/scheduling-inputs/commitments` | None | `list[CommitmentResponse]` | Implemented |
+| FA2 / Nawaf | `PUT` | `/api/v1/planning/plans/{plan_id}` | `plan_id: UUID`; `GeneratePersistentPlanRequest` | `PersistedStudyPlanResponse` | Implemented; connected to Study Plan |
+| FA2 / Nawaf | `GET` | `/api/v1/planning/plans/latest` | None | `PersistedStudyPlanResponse` | Implemented; consumed by FA2/FA3 |
+| FA2 / Nawaf | `GET` | `/api/v1/planning/plans/{plan_id}` | `plan_id: UUID` | `PersistedStudyPlanResponse` | Implemented |
+| FA4 / Zain | `POST` | `/api/v1/resources/recommendations` | `RecommendationRequestBody` | `RecommendationResultResponse` | Implemented; connected to Resource Request page |
+| FA4 / Zain | `POST` | `/api/v1/resources/feedback` | `FeedbackRequestBody` | `FeedbackResponse` | Implemented; connected to Resource Request page |
+| FA4 / Zain | `GET` | `/api/v1/resources/feedback` | None | `list[FeedbackResponse]` | Implemented; connected to Resource Request page |
+
+**Conditional development-only endpoint — excluded from the 20 above:**
+
+| Method | HTTP path | Conditions | Contract and limitations |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/demo/planning/generate` | Registered only when `TIMEWISE_ENVIRONMENT=development` **and** `TIMEWISE_AUTH_MODE=local-demo` | `PlanningRequest` → `PlanningResponse`; processes supplied task/availability/commitment data, **does not authenticate**, does not verify assessment confirmation and **does not persist** plans. Not a production API. |
+
+**Not registered as dedicated routes in this source snapshot:**
+
+- FA1 **PDF/document upload and extraction** API endpoints; assessment CRUD and confirmation APIs are now registered. The PDF intake use case remains incomplete.
+- FA3 `/analytics` or `/dashboard` API endpoints. FA3 instead reads existing FA1/FA2 endpoints and derives metrics in React.
+- FA2 missed-session adaptive recovery, manual study-block override or approval/rejection endpoints.
+- Production account sign-up, browser login, calendar synchronization, notification delivery, and semantic embedding-ranking APIs.
+
+**Route evidence:** `backend/app/main.py`, `backend/app/api/v1/{health,courses,assessments,scheduling_inputs,persistent_planning,resources,planning_demo}.py`. A 404 from the demo route in non-development configurations is intentional.
+
+---
+
+## 3. Data contracts and validation
+
+### 3.1 FA1 — Academic courses
+
+**Source:** `backend/app/api/v1/course_schemas.py`, `courses.py`.
+
+| Model | Fields and constraints | Notes |
+| --- | --- | --- |
+| `SaveCourseRequest` | `code`: trimmed 1–32 characters; `name`: trimmed 1–200; `term`: trimmed 1–40 | Unknown fields are forbidden through shared `ApiSchema`. |
+| `CourseResponse` | All save fields plus `id: UUID` | Represents a course owned by the authenticated student. |
+
+**Behaviour:** `PUT` creates or updates a course using its path UUID; list/get only return the authenticated student's courses. Access to another student's ID is handled as not found. `frontend/src/pages/AcademicIntake.jsx` calls `listCourses()` and `saveCourse()` via `planningApi.js`.
+
+### 3.1a FA1 — Assessment CRUD, confirmation and FA2 task handoff
+
+**Source:** `backend/app/api/v1/assessment_schemas.py`, `assessments.py`; `backend/app/application/intake/assessment_service.py`; `backend/app/application/planning/task_factory.py`; `frontend/src/pages/AcademicIntake.jsx` and `frontend/src/services/planningApi.js`.
+
+| Model | Request/response fields and validation |
+| --- | --- |
+| `SaveAssessmentRequest` | `title` trimmed nonblank 1–200 chars; timezone-aware `due_at`; decimal `weight_percent` 0–100; strict positive `estimated_effort_minutes`; strict `difficulty` 1–5. No client-settable `confirmed` field. |
+| `AssessmentResponse` | All save fields plus `id: UUID`, `course_id: UUID`, `confirmed: bool` |
+| `ConfirmAssessmentResponse` | All assessment response fields plus `planning_task_id: UUID` |
+
+**Workflow:** An authenticated student lists, saves/updates, confirms or deletes unconfirmed assessments under a student-owned course. The `POST .../confirm` endpoint confirms the record, derives a deterministic task UUID through `planning_task_id_for(assessment.id)`, and creates a persisted FA2 `AcademicTask` when it does not already exist. The task includes `source_assessment_id`, course ID, confirmed title, deadline, weight, effort and difficulty. `remaining_effort_minutes` is initially set to the assessment's estimated effort. A repeated confirmation is intended to reuse the same task ID, not create another task.
+
+**Errors:** Unknown/inaccessible course or assessment → 404; invalid fields → 422; editing or deleting a **confirmed** assessment → 409 Conflict. Successful deletion → 204 No Content. Authorization follows the shared student identity and course ownership boundary.
+
+**S25 defect and verification:** The uploaded `develop` snapshot's `AssessmentService.update_assessment()` returned an updated object without calling the repository to persist it. The stabilization branch adds `save_for_student(student_id, updated)`. Backend regression tests passed and the user verified assessment edits remained after a browser refresh against the migrated local PostgreSQL database. This is local developer verification, not independent-user or FA-owner acceptance.
+
+**Out of scope:** A PDF file can be selected in the UI, but full document upload/extraction is not an implemented HTTP workflow. The assessment contract currently does not include the historical prototype's assessment `type` field (e.g. quiz/exam); any restoration is a separately reviewed product decision.
+
+### 3.2 FA2 — Persistent scheduling inputs
+
+**Source:** `backend/app/api/v1/scheduling_input_schemas.py`, `planning_schemas.py`, `scheduling_inputs.py`.
+
+| Contract | Fields / validation | Return |
+| --- | --- | --- |
+| `SaveAcademicTaskRequest` | `course_id: UUID`; nonblank `title`; timezone-aware `due_at`; `weight_percent` decimal 0–100; strict positive `estimated_effort_minutes`; strict nonnegative `remaining_effort_minutes`; strict `difficulty` 1–5; optional `source_assessment_id: UUID` | `AcademicTaskResponse` adds `id` |
+| `SaveAvailabilityRequest` | `interval: {start_at, end_at}` with aware timestamps and `end_at > start_at` | `AvailabilityResponse` adds `id` |
+| `SaveCommitmentRequest` | Nonblank `title`; validated `interval`; `confirmed: bool` (default `false`) | `CommitmentResponse` adds `id` |
+
+**Ownership:** The student UUID is taken from `get_current_student_id`, not a body-provided identifier. Write operations check the student record and reject inaccessible/invalid related IDs. Listing queries are student-scoped. Only confirmed commitments reduce study capacity in the planning logic.
+
+**FA1/FA2 linkage:** A scheduling task references a `course_id`. An optional `source_assessment_id` must satisfy related-record/confirmation rules. The new FA1 assessment confirmation endpoint explicitly persists an FA2 task as part of its transaction; covered by backend regression tests; FA-owner review and independent acceptance remain pending.
+
+### 3.3 FA2 — Persistent plan generation and retrieval
+
+**Source:** `backend/app/api/v1/persistent_planning_schemas.py`, `persistent_planning.py`, `persistent_planning_adapter.py`; `backend/app/application/planning/persistent_planning.py`.
+
+| Model | Contract |
+| --- | --- |
+| `GeneratePersistentPlanRequest` | Required timezone-aware `evaluated_at`; optional `max_block_minutes` default 60, strict positive integer |
+| `PersistedStudyPlanResponse` | `plan_id: UUID`; `blocks: StudyBlockResponse[]`; nonnegative `total_scheduled_minutes`; optional `evaluated_at`; `priorities: RankedTaskResponse[]`; `allocations: TaskAllocationResponse[]`; `explanation_available: bool` |
+| `StudyBlockResponse` | `id`, `task_id`, valid `interval`, positive `duration_minutes` |
+| `RankedTaskResponse` | Positive `rank`, `task_id`, nonnegative `total_score`, nonnegative `available_minutes_before_deadline`, nonnegative `capacity_shortfall_minutes`, `contributions[]` |
+| `PriorityContributionResponse` | Factor `deadline`, `weight`, `remaining_effort`, `difficulty`, or `capacity`; nonnegative points; nonempty reason |
+| `TaskAllocationResponse` | `task_id`, `allocated_minutes >= 0`, `unallocated_minutes >= 0` |
+
+**Example request** (illustrative values, not live student data):
+
+```http
+PUT /api/v1/planning/plans/11111111-1111-4111-8111-111111111111
+Authorization: Bearer <configured-token>
+Content-Type: application/json
+
+{
+  "evaluated_at": "2026-11-17T19:00:00Z",
+  "max_block_minutes": 60
+}
+```
+
+**Semantics:**
+
+1. Uses **persisted** student-specific tasks, availability, and commitments. It does **not** accept an inline array of unsaved tasks as its persistent input.
+2. Locks the student database row with PostgreSQL `SELECT ... FOR UPDATE` before input reads / plan replacement so overlapping same-student generations are serialized.
+3. Computes priority/explanations, available capacity, nonoverlapping study blocks and allocations.
+4. Persists the generated plan and the result/explanation snapshot before returning.
+5. `GET /plans/latest` and `GET /plans/{plan_id}` return saved student-owned results; an absent or inaccessible plan returns 404.
+6. A browser refresh restoring the most recent plan is **saved-plan retrieval**, not the proposed F-05 adaptive recovery flow.
+
+**FA3 consumer:** `GET /api/v1/planning/plans/latest` exposes the schedule, rankings and explanation availability required for current dashboard derivations. A missing plan is an expected empty-state condition, not evidence of a broken dashboard.
+
+### 3.4 FA4 — Learning-resource recommendations and feedback
+
+**Source:** `backend/app/api/v1/resource_schemas.py`, `resources.py`, `backend/app/application/resources/`, `frontend/src/services/resourceApi.js`.
+
+| Model | Fields and validation |
+| --- | --- |
+| `RecommendationRequestBody` | Required `topic`, trimmed 2–200 characters; optional `course_id`, `task_id` UUIDs; optional `difficulty` 1–5; optional `preferred_format` resource-format enum; optional `notes` up to 500 characters |
+| `RecommendationResultResponse` | `topic`, `fallback_used`, `recommendations[]` |
+| `RecommendationResponse` | `resource`, numeric `score`, `reasons[]`, `is_fallback` |
+| `ResourceResponse` | Resource `id`, `title`, `url`, `provider`, `format`, `topics[]`, `description`, `difficulty` |
+| `FeedbackRequestBody` | Required `resource_id: UUID`, `helpful: bool`, `topic` (2–200 chars); optional `comment` up to 500 characters |
+| `FeedbackResponse` | Feedback `id`, `resource_id`, `helpful`, `topic`, optional `comment`, `recorded_at` |
+
+**Example request** (illustrative):
+
+```http
+POST /api/v1/resources/recommendations
+Authorization: Bearer <configured-token>
+Content-Type: application/json
+
+{
+  "topic": "SQL joins",
+  "difficulty": 2,
+  "preferred_format": "video"
+}
+```
+
+**Source-verified behaviour:** The API uses a `KeywordRankingStrategy` against a resource catalogue, checks student-owned optional course/task context, exposes explanatory reasons, distinguishes fallback recommendations and persists per-student feedback. `ResourceRequest.jsx` imports the real `resourceApi.js` methods for requesting recommendations, saving feedback and reloading feedback; it also uses shared saved-course/task selectors. The resource API is **not** an embeddings/ML ranking endpoint. Planned semantic ranking and broader personalization remain separate future work.
+
+**Verification distinction:** `backend/tests/infrastructure/test_resources_http.py` uses a real repository stack with a seeded in-memory SQLite database. That supports a useful HTTP test pathway, but is **not** evidence that the same test exercised a live PostgreSQL server or AWS deployment.
+
+---
+
+## 4. Shared authentication, authorization and error contracts
+
+**Implementation:** `backend/app/api/v1/auth.py`, `backend/app/security/oidc_tokens.py`, `backend/app/security/oidc_runtime.py`, `backend/app/infrastructure/repositories/external_identity_repository.py`, `backend/app/api/v1/persistent_planning.py`.
+
+All persistent course, scheduling-input, plan and resource endpoints depend on `get_current_student_id()`:
+
+- **Local development:** `TIMEWISE_ENVIRONMENT=development` and `TIMEWISE_AUTH_MODE=local-demo` require a configured development bearer token and development student UUID. The Vite proxy can attach the token; it must **not** be committed into React source.
+- **Staging/production backend OIDC mode:** Under `TIMEWISE_AUTH_MODE=oidc`, the backend verifies the access token and resolves it through the server-side external-identity mapping to an existing internal student account. This is **not** proof of a deployed identity provider, browser PKCE login or production account provisioning.
+- **Student isolation:** Controller/service/repository operations use authenticated student identity and ownership filters; opaque UUIDs alone are not authorization. Some foreign/inaccessible IDs deliberately return 404 instead of revealing whether another student's record exists.
+- **Database lifecycle:** An application-scoped `DatabaseEngineManager` supplies request-scoped SQLAlchemy sessions; the pool is disposed on application shutdown. Persistent plan generation commits its transaction before replying.
+
+### Error categories (not a promise that every endpoint emits every code)
+
+| HTTP code | Applicable scenarios supported in inspected code | Representative source |
+| --- | --- | --- |
+| `401 Unauthorized` | Missing/invalid bearer token | `auth.py` |
+| `403 Forbidden` | Valid OIDC identity with no provisioned internal student mapping | `auth.py` |
+| `404 Not Found` | Missing/inaccessible course, task-related records, saved plan, selected recommendation context or resource | `courses.py`, `scheduling_inputs.py`, `persistent_planning.py`, `resources.py` |
+| `422 Unprocessable Entity` | Pydantic validation failures: invalid UUID, missing/extra fields, invalid time interval, out-of-range effort/weight/difficulty/topic; selected resource domain validations | `*_schemas.py`, `resources.py` |
+| `503 Service Unavailable` | Missing authentication/identity configuration, unavailable identity storage, or unconfigured database engine | `auth.py`, `persistent_planning.py` |
+
+**Caution:** Other database/runtime errors are not exhaustively specified in this table. Confirm endpoint-specific negative cases with the current OpenAPI specification and mapped tests rather than asserting universal error coverage. API bodies should not expose secrets, credentials or another student's data.
+
+### OpenAPI and runtime verification
+
+When running the intended local backend configuration:
+
+- Swagger UI: `http://localhost:8000/docs`
+- OpenAPI JSON: `http://localhost:8000/openapi.json`
+
+Compare the actual `paths`, schemas and response codes with this document. The generated OpenAPI routes (e.g. `/docs`) are framework features, not counted among the 20 application routes above. Check differences before approving this file.
+
+---
+
+## 5. Cross-functional integration matrix — TIM-226
+
+This section distinguishes *source-connected* pathways from partially completed or merely planned handoffs.
+
+| Producer → consumer | Data / interface | Source evidence | State in 2026-11-17 snapshot | Owner review |
+| --- | --- | --- | --- | --- |
+| FA1 course management → FA2 scheduling | Saved course UUID and course details; `GET /api/v1/courses` / `PUT .../{course_id}` | `courses.py`, `scheduling_inputs.py`, `planningApi.js`, `AcademicIntake.jsx`, `TaskPriority.jsx` | **Connected:** courses persist and FA2 tasks reference courses | Marcel + Nawaf: pending API-contract review |
+| FA1 confirmed assessments → FA2 tasks | `POST /api/v1/courses/{course_id}/assessments/{assessment_id}/confirm` → persisted task with `source_assessment_id`, deterministic `planning_task_id` | `assessments.py`, `assessment_service.py`, `task_factory.py`, `scheduling_inputs_writer.py`, `AcademicIntake.jsx` | **Connected in source**; edit-persistence regression and browser refresh verified; formal handoff acceptance pending | Marcel + Nawaf: pending |
+| FA2 persisted inputs → FA2 planner | Student-owned tasks, free windows, commitments via `GET /api/v1/scheduling-inputs/*` | `scheduling_inputs.py`, `persistent_planning.py`, `planning_workflow.py` | **Implemented:** persistent planning reads stored inputs | Nawaf: pending final API acceptance |
+| FA2 persistent plan → FA3 analytics | `GET /api/v1/planning/plans/latest`, course/task lists; blocks, priorities, allocations | `frontend/src/pages/Dashboard.jsx`, `MainDashboard.jsx`, `planningApi.js`; `frontend/e2e/fa3-dashboard.spec.js` | **Connected in source:** dashboard fetches persisted data and derives metrics client-side; no separate FA3 backend router | Rowan + Nawaf: pending contract acceptance and final live validation |
+| FA1/FA2 saved context → FA4 recommendations | `GET /api/v1/courses`, `GET /api/v1/scheduling-inputs/tasks`; optional course/task UUIDs in `POST /resources/recommendations` | `ResourceRequest.jsx`, `resourceApi.js`, `resources.py`, `study_context_reader.py` | **Connected in source:** saved course/task selection, student-scoped context and keyword-ranked resource responses | Zain + Marcel/Nawaf: pending contract review |
+| FA4 feedback → FA4 UI | `POST /api/v1/resources/feedback`, `GET /api/v1/resources/feedback` | `ResourceRequest.jsx`, `resourceApi.js`, `resources.py` | **Connected in source:** saved feedback and reload path | Zain: pending final acceptance |
+| FA4 feedback/recommendations → FA3 analytics | Proposed engagement indicators | No dedicated cross-FA analytics endpoint established by inspected router inventory | **Planned / not established** | Rowan + Zain: pending |
+| FA2 missed sessions → F-05 adaptive recovery | Proposed recovery decisions, proposed schedule acceptance/override | Planned model elements; no registered recovery/override HTTP route | **Planned / not implemented** | Nawaf; future iteration |
+| FA1 PDF/document extraction → academic intake | Proposed document processing/upload and extraction | Local document selection in `AcademicIntake.jsx`; no registered upload/extraction API | **Planned / not implemented end to end** | Marcel; future iteration |
+
+**Key change from older architecture notes:** The older `docs/architecture/model-traceability.md` versions may label FA1/FA3/FA4 integrations as prototypes. Those earlier baselines predate the source-visible **FA1 confirmation→FA2 task handoff**, **FA3 persisted-data consumption** and **FA4 API/React integration** in the later November 17 snapshot. Reconcile the older traceability document during team review; do not copy its outdated integration-state labels into a new report.
+
+### Cross-functional design decisions and pending confirmations
+
+1. **Shared contracts, not duplicate services:** FA3 consumes FA1/FA2 existing read APIs; FA4 uses saved course/task identifiers instead of inventing a second academic-data store.
+2. **Student identity is server-derived:** FA-owned endpoints must preserve `get_current_student_id()` and student ownership restrictions.
+3. **Planned is not implemented:** AWS target hosting, identity-provider provisioning, FA1 PDF extraction, FA2 adaptive recovery, study-block override, FA4 semantic embeddings and cross-FA engagement analytics remain separately tracked.
+4. **No additional endpoint is required solely to satisfy TIM-225/TIM-226:** This document describes existing contracts and decisions. Any future endpoint must be added to the inventory only after source and tests establish it.
+5. **Team review required:** Diagram approval does not automatically constitute approval of HTTP schemas, error semantics, data ownership or cross-FA contract compatibility.
+
+---
+
+## 6. Implementation and test traceability
+
+The following are **test and source paths found in the snapshot**, not fresh test execution results.
+
+| Subject | Source / tests to link during acceptance | Evidence needed before claiming tested |
+| --- | --- | --- |
+| FA1 course HTTP and isolation | `backend/tests/test_courses_api.py`; `backend/tests/infrastructure/test_courses_http.py`; `backend/app/api/v1/courses.py` | Targeted test results at reviewed commit; course ownership/negative cases |
+| FA1 assessment CRUD and FA2 handoff | `backend/tests/test_assessments_api.py`; `backend/tests/application/test_assessment_service.py`; `backend/tests/infrastructure/test_assessment_repository.py`; `assessments.py`, `task_factory.py` | Check updated assessment with a new GET, then confirm; verify task title/weight/deadline/effort and duplicate prevention, ownership, and 409 responses; record test results at the stabilization-branch commit |
+| FA2 scoring and explanation | `backend/tests/domain/test_priority_engine.py`, `test_priority.py`, `test_task_ranking.py`; `backend/tests/application/test_prioritize_tasks.py` | Named scenarios, expected priority/contribution results and reviewed Git revision (TIM-204) |
+| FA2 availability and allocation | `backend/tests/domain/test_capacity.py`, `test_study_allocator.py`; `backend/tests/application/test_planning_workflow.py` | Constraint and nonoverlap test mapping |
+| FA2 request/response contracts | `backend/tests/test_persistent_planning_api.py`, `test_planning_schemas.py`, `test_planning_adapter.py` | Valid/invalid payload, ownership and HTTP error mapping (TIM-205) |
+| FA2 persistence and recovery | `backend/tests/infrastructure/test_persistent_planning_http.py`, `test_scheduling_inputs_http.py`, `test_saved_plan_recovery.py`; `backend/tests/test_persistent_planning_recovery.py` | Separate SQLite/mock or PostgreSQL environments accurately; only claim live PG when actually run |
+| FA2 React integration | `frontend/e2e/persistence-m8.spec.js`, `persistent-plan-generation.spec.js`, `planning-inputs.spec.js`, `saved-plan-recovery.spec.js`, `planning-workflow.live.spec.js` | Note mocked versus live browser runs and associate run output with commit (TIM-206) |
+| FA3 dashboard consumption | `frontend/e2e/fa3-dashboard.spec.js`, `fa3-home.spec.js`, `fa3-responsive.spec.js`; `frontend/src/pages/Dashboard.jsx` | Actual backend consumption is source-visible; Playwright specimens may mock API |
+| FA4 ranking, feedback and isolation | `backend/tests/application/test_recommend_resources.py`, `backend/tests/infrastructure/test_resources_http.py`; `backend/app/api/v1/resources.py`; `frontend/src/pages/ResourceRequest.jsx` | Real HTTP test here uses seeded in-memory SQLite; obtain reviewed pass results and any separate live database evidence |
+| Shared authentication | `backend/tests/test_auth.py`, `test_oidc_tokens.py`, `test_production_student_auth.py`, `test_demo_route_security.py` | Check local-demo vs OIDC semantics, unprovisioned identity and demo-route suppression |
+| Database lifecycle and concurrency | `backend/tests/infrastructure/test_database_engine_lifecycle.py`, `test_concurrent_plan_generation_pg.py` | PostgreSQL-specific tests require explicit opt-in and safe test setup |
+
+**Previously recorded evidence (not re-executed for this document):** The November 14 Jira FA2 comments refer to `develop` revision `cfbeacc74bb447489fc376627e6a317ade922aa2`, with **354 backend tests passed / 14 skipped**, a passing frontend build and **17 mocked Playwright tests passed**; the earlier November 9 local PostgreSQL browser generation/refresh recovery demonstration is separate. **Do not relabel these results as a new test run at `0769ac6` or the subsequent FA1 stabilization branch**.
+
+### Suggested verification sequence (reviewer-operated)
+
+1. Check out the intended stabilization branch revision; confirm only the expected source/test/document changes are present before making a clean commit.
+2. Inspect the registered routes through `backend/app/main.py` and `http://localhost:8000/openapi.json`.
+3. Run selected backend/unit/integration tests and the frontend build; record **exact command, commit, environment, counts and skips**.
+4. Review FA3/FA4 current UI API consumption and the related test output; distinguish mocked API tests from real FastAPI/PostgreSQL traffic.
+5. Use an approved isolated PostgreSQL test environment for any database tests. **Do not enable PostgreSQL integration tests against valuable development data without reviewed rollback/cleanup safeguards.**
+6. Obtain each functional-area owner's recorded review (including mismatches or open limitations).
+7. Commit this document on the stabilization branch and merge into `develop` through the team's normal review/PR process, then link the merged commit and approved review evidence in Jira.
+
+Example Windows PowerShell commands for *non-live-PostgreSQL* regression inspection (only when dependencies are installed):
+
+```powershell
+Push-Location backend
+$env:TIMEWISE_PG_TESTS = "0"
+.\.venv\Scripts\python.exe -m pytest -q
+Pop-Location
+
+npm --prefix frontend run build
+```
+
+These commands are **instructions**, not claimed execution results.
+
+---
+
+## 7. Review and acceptance checklist
+
+### TIM-225 — Shared API request, response and authorization contracts
+
+- [x] Source-based registered endpoint inventory (20 persistent/shared routes plus conditional demo) with ownership and demo-route distinction.
+- [x] Request/response schemas and validation boundaries described.
+- [x] Student identity, ownership and HTTP error categories documented.
+- [x] Source paths and test-path references identified.
+- [ ] Check route inventory and schema/error details against current runtime OpenAPI and latest merged `develop`.
+- [ ] Obtain cross-FA contract review / resolve recorded discrepancies.
+- [ ] Commit Markdown file and add reviewed commit/PR evidence to Jira.
+
+**Closure condition:** Team-reviewed contract catalogue matches the shared baseline and its exceptions are documented.
+
+### TIM-226 — FA1–FA4 integration and model traceability
+
+- [x] Producer, consumer, data, code evidence and implementation status identified.
+- [x] Current versus planned integration gaps clearly separated.
+- [x] VPository model subjects and existing test paths cited.
+- [ ] Marcel confirms FA1 course/assessment source and handoff boundary.
+- [ ] Rowan confirms FA3 dashboard's saved-plan consumption and remaining limitations.
+- [ ] Zain confirms FA4 recommendation/feedback contract and live-integration evidence.
+- [ ] Nawaf confirms FA2 planner ownership/error contracts and final source-to-model correspondence.
+- [ ] Record review results and link VPository / Git evidence on Jira.
+
+**Closure condition:** Each functional owner validates the relevant contract status; incomplete integrations remain clearly identified.
+
+### TIM-38 — Parent API and cross-subsystem contracts
+
+- [ ] TIM-225 is Done.
+- [ ] TIM-226 is Done.
+- [ ] Link merged documentation revision, VPository, test evidence, open decisions and owner review.
+- [ ] Final acceptance comment records what was reviewed, without claiming planned integrations as delivered.
+
+**Closure condition:** Both child deliverables are accepted and the parent has an auditable evidence trail.
+
+---
+
+## 8. Release limitations and future evolution
+
+At the reviewed snapshot, the application has source-visible live-data wiring for FA2 planning, FA3 client-side dashboard derivation, and FA4 recommendation/feedback requests. Nevertheless, the project remains an **integrated development PoC**, not a verified public production deployment. Outstanding items include:
+
+- Full FA1 document-upload/PDF-extraction remains deferred. Assessment CRUD and confirmation→FA2 task are now source-connected, but the edit fix is locally verified; formal FA-owner acceptance and full document intake remain pending. The `type` field from the earlier prototype is not included in this backend contract.
+- FA2 F-05 missed-session recovery, manual study-block movement, proposal acceptance/rejection and autonomous adjustment policies.
+- Any FA3 adherence/streak/history metrics that require stored completion events or notification delivery (not supported merely by saved-plan blocks).
+- FA4 embedding/semantic-ranking strategy and future feedback-driven learning; current ranking is explicitly keyword-based.
+- Production browser sign-in, trusted account provisioning, cloud networking/secrets/backups, AWS deployment and independent-user usability acceptance.
+
+The intended path is incremental: stabilize the source-verified API contracts, preserve user-scoped ownership guarantees, validate current integration flows, and add separately tested use cases only where future release scope permits.
+
+---
+
+## 9. Review record (complete before Jira closure)
+
+| Reviewer / FA | Review date | Scope reviewed | Result / issues / reference |
+| --- | --- | --- | --- |
+| Marcel / FA1 | Pending | Course and assessment contracts; FA1→FA2 handoff | Pending |
+| Nawaf / FA2 | Pending | Scheduling inputs; persistent plans; ownership/error contracts | Pending |
+| Rowan / FA3 | Pending | Saved-plan/dashboard consumption, data provenance and missing metrics | Pending |
+| Zain / FA4 | Pending | Resource/feedback contracts and optional course/task context | Pending |
+
+**Final review decision:** Pending.
+**Approved source revision:** Pending FA-owner review. Local test basis: stabilization branch based on `0769ac63`.
+**Documentation commit / PR:** Pending.
+**Open discrepancies:** The latest locally retrieved saved plan reported 1 priority, 1 allocation and 0 study blocks / 0 scheduled minutes; current-input nonzero-block regeneration requires separate evidence. FA-owner approval and independent-user testing remain pending.
+
+---
+
+## 10. Reference links
+
+- [Shared TimeWise Visual Paradigm VPository](https://online.visual-paradigm.com/w/qpelfemc/vpp-publish/TimeWise-Capstone/timewise-capstone/)
+- [TIM-225 — Shared API contracts](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-225)
+- [TIM-226 — Cross-functional integration traceability](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-226)
+- [TIM-38 — Parent API and integration contracts](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-38)
+- `docs/architecture/model-traceability.md` — **earlier baseline**; review FA3/FA4 status updates against this document
+- `docs/architecture/ADR-001-layered-modular-monolith.md` — architectural rationale
+- `docs/setup/LOCAL_DEVELOPMENT.md` — local startup/configuration guidance
+- FastAPI runtime OpenAPI: `http://localhost:8000/openapi.json` (available only with a running local backend)
+
+**Maintenance note:** If the application adds/removes routes, changes schemas, or transitions a planned integration to implemented, update both this matrix and its associated model/test traceability in the same reviewed change.

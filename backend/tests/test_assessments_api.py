@@ -1,6 +1,7 @@
 """Tests for the FA1 assessment endpoints (sqlite, no postgres)."""
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
@@ -197,6 +198,53 @@ def test_draft_can_be_edited(api):
 
     assert edited.status_code == 200
     assert edited.json()["title"] == "Assignment 1 (fixed)"
+
+
+def test_edited_assessment_persists_and_confirmed_task_uses_edits(api):
+    """A successful edit must survive a new read and feed FA2's task."""
+    client, engine = api
+    assessment_id = uuid4()
+    path = _path(assessment_id=assessment_id)
+    created = client.put(path, headers=HEADERS, json=BODY)
+    assert created.status_code == 200
+
+    corrected = {
+        **BODY,
+        "title": "Updated Capstone Assignment",
+        "weight_percent": "35",
+        "due_at": "2026-11-25T23:59:00-05:00",
+        "estimated_effort_minutes": 180,
+        "difficulty": 4,
+    }
+    edited = client.put(path, headers=HEADERS, json=corrected)
+    assert edited.status_code == 200
+    assert edited.json()["title"] == corrected["title"]
+
+    reloaded = client.get(_path(), headers=HEADERS)
+    assert reloaded.status_code == 200
+    assert len(reloaded.json()) == 1
+    saved = reloaded.json()[0]
+    assert saved["title"] == corrected["title"]
+    assert Decimal(saved["weight_percent"]) == Decimal("35")
+    assert datetime.fromisoformat(saved["due_at"]).date().isoformat() == "2026-11-25"
+    assert saved["estimated_effort_minutes"] == 180
+    assert saved["difficulty"] == 4
+    assert saved["confirmed"] is False
+
+    confirmed = client.post(path + "/confirm", headers=HEADERS)
+    assert confirmed.status_code == 200
+    assert confirmed.json()["planning_task_id"] == str(
+        planning_task_id_for(assessment_id)
+    )
+    with Session(engine) as session:
+        task = session.get(AcademicTaskRecord, planning_task_id_for(assessment_id))
+        assert task is not None
+        assert task.title == corrected["title"]
+        assert Decimal(str(task.weight_percent)) == Decimal("35")
+        assert task.estimated_effort_minutes == 180
+        assert task.remaining_effort_minutes == 180
+        assert task.difficulty == 4
+        assert task.source_assessment_id == assessment_id
 
 
 def test_confirm_makes_one_task(api):
