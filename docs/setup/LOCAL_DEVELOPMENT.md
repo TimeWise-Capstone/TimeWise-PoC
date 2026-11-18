@@ -309,8 +309,8 @@ cd backend
 cd ..
 ```
 
-The current tracked migration head includes **`61bb8a94db37`**, which adds
-the lookup-only `external_identities` mapping table. A fresh installation
+The current tracked migration head is **`a4f7c2e91b3d`**; it includes
+the lookup-only `external_identities` mapping table and seeded FA4 resources. A fresh installation
 using `alembic upgrade head` will apply it. On any existing database,
 back up and review the migration before upgrading; S24 integration testing
 **did not** migrate the protected existing `timewise_dev` database.
@@ -559,11 +559,10 @@ S23 serializes competing same-student PostgreSQL plan-generation requests.
 S24 supplies backend OIDC access-token verification and database-backed
 external identity resolution without a production frontend login or automatic
 account provisioning.
-FA1 assessment persistence/confirmation and PDF extraction remain incomplete.
+FA1 manual assessment persistence/confirmation and the FA2 task handoff are implemented; the S25 edit fix passed local regression/refresh checks. PDF upload/extraction remains incomplete.
 FA3 now reads saved courses, tasks and plans for its read-only workload dashboard;
 FA4 has an authenticated curated keyword recommendation/feedback workflow.
-Neither new functional area has complete live browser/PostgreSQL acceptance
-recorded by the November 17 source checkpoint. Full adaptive FA2 recovery,
+Local S25 verification recorded browser regression and PostgreSQL migration/feedback retrieval; this does not establish complete independent end-to-end acceptance. Full adaptive FA2 recovery,
 completion/adherence history, ML/embeddings, production IdP and AWS deployment
 also remain outstanding. See
 `docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md` and

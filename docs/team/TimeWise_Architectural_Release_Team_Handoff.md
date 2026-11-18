@@ -1,5 +1,7 @@
 # TimeWise — Architectural Release Team Handoff and Implementation Checklist
 
+> **Later S25 update, November 17:** The historical FA1/FA3/FA4 pending-work descriptions below predate the newer `0769ac63` source and stabilization tests. FA1 assessment CRUD/confirmation-to-FA2 handoff is implemented; FA1 edit persistence passed local regression/refresh checks; FA3 browser mock coverage passed; FA4 migration and feedback retrieval succeeded locally. Backend: **417 passed, 14 skipped**; Playwright: **43 passed**; build passed. The last saved plan returned **0 blocks**. See [S25 validation record](../architecture/S25_VALIDATION_2026-11-17.md) for limitations. This note does **not** approve tasks, change assignments, or replace individual owner sign-off.
+
 **Project:** INFO 49635 — TimeWise Capstone / `TimeWise-PoC`
 **For:** Marcel (FA1), Nawaf (FA2), Rowan (FA3), Zain (FA4)
 **Prepared:** November 9, 2026; **updated shared-infrastructure checkpoint:** November 12, 2026 (S24/PR #13)

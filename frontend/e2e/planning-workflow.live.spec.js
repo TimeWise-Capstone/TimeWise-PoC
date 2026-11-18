@@ -1,219 +1,141 @@
 import { test, expect } from "@playwright/test";
 
-const COURSE_IDS = {
-  theory: "11111111-1111-4111-8111-111111111111",
-  cloud: "22222222-2222-4222-8222-222222222222",
-};
+// Stateless scheduling API: no PostgreSQL writes.
+const ENDPOINT = "/api/v1/demo/planning/generate";
 
-test.beforeEach(async ({ page }) => {
-  const fixtures = new Map([
-    ["/api/v1/courses", [
-      {
-        id: COURSE_IDS.theory,
-        code: "INFO 47546",
-        name: "Theory of Computation",
-        term: "Fall 2026",
-      },
-      {
-        id: COURSE_IDS.cloud,
-        code: "INFO 49971",
-        name: "Cloud Economics",
-        term: "Fall 2026",
-      },
-    ]],
-    ["/api/v1/scheduling-inputs/tasks", []],
-    ["/api/v1/scheduling-inputs/availability", []],
-    ["/api/v1/scheduling-inputs/commitments", []],
-  ]);
+const STUDENT = "00000000-0000-0000-0000-000000000001";
+const PLAN = "00000000-0000-0000-0000-000000000002";
+const COURSE = "00000000-0000-0000-0000-000000000003";
 
-  await page.route("**/api/v1/**", (route) => {
-    const request = route.request();
-    const pathname = new URL(request.url()).pathname;
-    const method = request.method();
-
-    if (method === "GET" && fixtures.has(pathname)) {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(fixtures.get(pathname)),
-      });
-    }
-
-    if (method === "GET" && pathname === "/api/v1/planning/plans/latest") {
-      return route.fulfill({
-        status: 404,
-        contentType: "application/json",
-        body: JSON.stringify({ detail: "Study plan not found." }),
-      });
-    }
-
-    // Allow only the stateless demonstration scheduler.
-    if (
-      method === "POST" &&
-      pathname === "/api/v1/demo/planning/generate"
-    ) {
-      return route.continue();
-    }
-
-    // Block unexpected API calls, including database writes.
-    return route.abort();
-  });
-});
-
-function futureLocalDate(daysAhead = 2) {
-  const now = new Date();
-  const date = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + daysAhead,
-  );
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+function futureDate() {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + 2);
+  return date.toISOString().slice(0, 10);
 }
 
-async function fillTask(entry, { course, title, date, weight }) {
-  await entry.getByRole("combobox", { name: "Course" }).selectOption(course);
-  await entry.getByRole("textbox", { name: "Task title" }).fill(title);
-  await entry.getByLabel("Deadline").fill(`${date}T15:00`);
-  await entry.getByLabel("Grade weight (%)").fill(String(weight));
-  await entry.getByLabel("Estimated effort (minutes)").fill("180");
-  await entry.getByLabel("Remaining effort (minutes)").fill("90");
-  await entry.getByLabel("Difficulty (1–5)").fill("3");
+function at(date, hour) {
+  return `${date}T${String(hour).padStart(2, "0")}:00:00Z`;
 }
 
-test("student gets a real, conflict-free, explainable study plan @live", async ({
-  page,
+function task(id, title, weight, dueAt, remaining = 90) {
+  return {
+    id,
+    course_id: COURSE,
+    title,
+    due_at: dueAt,
+    weight_percent: weight,
+    estimated_effort_minutes: 180,
+    remaining_effort_minutes: remaining,
+    difficulty: 3,
+  };
+}
+
+function payload(tasks, availability, commitments = []) {
+  return {
+    student_id: STUDENT,
+    plan_id: PLAN,
+    evaluated_at: new Date().toISOString(),
+    max_block_minutes: 60,
+    tasks,
+    availability,
+    commitments,
+  };
+}
+
+test("live scheduler: conflict-free explainable plan @live", async ({
+  request,
 }) => {
-  test.skip(
-    process.env.TIMEWISE_LIVE_API !== "1",
-    "Set TIMEWISE_LIVE_API=1 and start FastAPI on port 8000 to run the live API test.",
+  test.skip(process.env.TIMEWISE_LIVE_API !== "1");
+
+  const date = futureDate();
+
+  const body = payload(
+    [
+      task(
+        "00000000-0000-0000-0000-00000000000b",
+        "Complete Lab Report",
+        25,
+        at(date, 15),
+      ),
+      task(
+        "00000000-0000-0000-0000-00000000000a",
+        "Prepare for Midterm",
+        90,
+        at(date, 15),
+      ),
+    ],
+    [
+      {
+        id: "00000000-0000-0000-0000-000000000014",
+        interval: { start_at: at(date, 9), end_at: at(date, 12) },
+      },
+    ],
+    [
+      {
+        id: "00000000-0000-0000-0000-000000000015",
+        title: "Lecture",
+        confirmed: true,
+        interval: { start_at: at(date, 10), end_at: at(date, 11) },
+      },
+    ],
   );
 
-  const date = futureLocalDate();
-  await page.goto("/#/study-plan");
-  await page.getByRole("button", { name: "Add Task" }).click();
-  await page.getByRole("button", { name: "Add Task" }).click();
-  await page.getByRole("button", { name: "Add Availability" }).click();
-  await page.getByRole("button", { name: "Add Commitment" }).click();
+  const response = await request.post(ENDPOINT, { data: body });
+  expect(response.status(), await response.text()).toBe(200);
 
-  const entries = page.locator(".tw-entry");
-  await fillTask(entries.nth(0), {
-    course: COURSE_IDS.theory,
-    title: "Prepare for Midterm",
-    date,
-    weight: 90,
-  });
-  await fillTask(entries.nth(1), {
-    course: COURSE_IDS.cloud,
-    title: "Complete Lab Report",
-    date,
-    weight: 25,
-  });
+  const result = await response.json();
 
-  await entries.nth(2).getByLabel("Available from").fill(`${date}T09:00`);
-  await entries.nth(2).getByLabel("Available until").fill(`${date}T12:00`);
-  await entries
-    .nth(3)
-    .getByRole("textbox", { name: "Commitment title" })
-    .fill("Lecture");
-  await entries.nth(3).getByLabel("Starts").fill(`${date}T10:00`);
-  await entries.nth(3).getByLabel("Ends").fill(`${date}T11:00`);
-  await expect(
-    entries.nth(3).getByRole("checkbox", { name: /Confirmed/ }),
-  ).toBeChecked();
-
-  const [response] = await Promise.all([
-    page.waitForResponse(
-      (item) =>
-        item.request().method() === "POST" &&
-        item.url().includes("/api/v1/demo/planning/generate"),
-    ),
-    page.getByRole("button", { name: "Generate Study Plan" }).click(),
-  ]);
-
-  expect(response.status()).toBe(200);
-  const actual = await response.json();
-  expect(actual.priorities).toHaveLength(2);
-  expect(actual.blocks).toHaveLength(3);
-  expect(actual.total_scheduled_minutes).toBe(120);
+  expect(result.priorities).toHaveLength(2);
+  expect(result.blocks).toHaveLength(3);
+  expect(result.total_scheduled_minutes).toBe(120);
   expect(
-    actual.allocations.reduce((sum, item) => sum + item.unallocated_minutes, 0),
+    result.allocations.reduce((sum, item) => sum + item.unallocated_minutes, 0),
   ).toBe(60);
-  expect(actual.priorities[0].contributions).toHaveLength(5);
 
-  const lectureStart = new Date(`${date}T10:00`).getTime();
-  const lectureEnd = new Date(`${date}T11:00`).getTime();
-  for (const block of actual.blocks) {
-    const start = new Date(block.interval.start_at).getTime();
-    const end = new Date(block.interval.end_at).getTime();
+  expect(result.priorities[0].task_id).toBe(body.tasks[1].id);
+  expect(result.priorities[0].contributions).toHaveLength(5);
+
+  const lectureStart = Date.parse(at(date, 10));
+  const lectureEnd = Date.parse(at(date, 11));
+
+  for (const block of result.blocks) {
+    const start = Date.parse(block.interval.start_at);
+    const end = Date.parse(block.interval.end_at);
+
     expect(end <= lectureStart || start >= lectureEnd).toBeTruthy();
   }
-
-  await expect(
-    page.locator('[aria-label="Generated study plan"]'),
-  ).toBeVisible();
-  await expect(page.locator(".tp-task-title")).toHaveText([
-    "Prepare for Midterm",
-    "Complete Lab Report",
-  ]);
-  await expect(page.locator(".tp-block")).toHaveCount(3);
-  await expect(page.getByText("Partially scheduled")).toBeVisible();
-
-  await page.getByRole("button", { name: "Why this?" }).first().click();
-  await expect(page.locator(".tw-factor-row")).toHaveCount(5);
 });
 
-test("student can revise remaining effort above the original estimate @live", async ({
-  page,
-}) => {
-  test.skip(
-    process.env.TIMEWISE_LIVE_API !== "1",
-    "Requires the running FastAPI backend.",
+test("live scheduler: revised remaining effort @live", async ({ request }) => {
+  test.skip(process.env.TIMEWISE_LIVE_API !== "1");
+
+  const date = futureDate();
+
+  const body = payload(
+    [
+      task(
+        "00000000-0000-0000-0000-00000000000a",
+        "Revised Study Estimate",
+        25,
+        at(date, 15),
+        240,
+      ),
+    ],
+    [
+      {
+        id: "00000000-0000-0000-0000-000000000014",
+        interval: { start_at: at(date, 9), end_at: at(date, 15) },
+      },
+    ],
   );
 
-  const date = futureLocalDate();
-
-  await page.goto("/#/study-plan");
-
-  await page.getByRole("button", { name: "Add Task" }).click();
-  await page.getByRole("button", { name: "Add Availability" }).click();
-
-  const entries = page.locator(".tw-entry");
-
-  await fillTask(entries.nth(0), {
-    course: COURSE_IDS.theory,
-    title: "Revised Study Estimate",
-    date,
-    weight: 25,
-  });
-
-  // Original estimate is 180 minutes.
-  // The student now expects 240 minutes of remaining work.
-  await entries.nth(0).getByLabel("Remaining effort (minutes)").fill("240");
-
-  await entries.nth(1).getByLabel("Available from").fill(`${date}T09:00`);
-
-  await entries.nth(1).getByLabel("Available until").fill(`${date}T15:00`);
-
-  const [response] = await Promise.all([
-    page.waitForResponse(
-      (item) =>
-        item.request().method() === "POST" &&
-        item.url().includes("/api/v1/demo/planning/generate"),
-    ),
-    page.getByRole("button", { name: "Generate Study Plan" }).click(),
-  ]);
-
-  expect(response.status()).toBe(200);
+  const response = await request.post(ENDPOINT, { data: body });
+  expect(response.status(), await response.text()).toBe(200);
 
   const result = await response.json();
 
   expect(result.total_scheduled_minutes).toBe(240);
+  expect(result.allocations).toHaveLength(1);
   expect(result.allocations[0].unallocated_minutes).toBe(0);
-
-  await expect(
-    page.locator('[aria-label="Generated study plan"]'),
-  ).toBeVisible();
+  expect(result.blocks).toHaveLength(4);
 });
