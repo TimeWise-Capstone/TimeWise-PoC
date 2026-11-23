@@ -3,9 +3,9 @@
 
 import json
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.application.ports.study_plan_repository import SavedStudyPlan
@@ -17,7 +17,10 @@ from app.infrastructure.models.assessment import AssessmentRecord
 from app.infrastructure.models.course import CourseRecord
 from app.infrastructure.models.study_block import StudyBlockRecord
 from app.infrastructure.models.study_plan import StudyPlanRecord
-
+from app.infrastructure.models.study_plan_revision import (
+    StudyPlanRevisionBlockRecord,
+    StudyPlanRevisionRecord,
+)
 
 class SqlAlchemyStudyPlanRepository:
     """Store complete plans within a caller-managed transaction."""
@@ -225,6 +228,25 @@ class SqlAlchemyStudyPlanRepository:
                     "Study block ID belongs to another plan."
                 )
 
+
+        # M9: Determine the next historical revision before modifying
+        # the current plan. Existing plans must have been backfilled.
+        previous_number = self._session.scalar(
+            select(
+                func.max(StudyPlanRevisionRecord.revision_number)
+            ).where(
+                StudyPlanRevisionRecord.plan_id == plan.id,
+                StudyPlanRevisionRecord.student_id == student_id,
+            )
+        )
+
+        if existing is not None and previous_number is None:
+            raise RuntimeError(
+                "Existing study plan has no historical revision; "
+                "verify the M9 database migration and backfill."
+            )
+
+
         if existing is None:
             self._session.add(
                 StudyPlanRecord(
@@ -257,6 +279,40 @@ class SqlAlchemyStudyPlanRepository:
             )
             for block in plan.blocks
         )
+
+
+        # M9: Append the newly saved plan to immutable history.
+        # The caller's transaction covers both current and historical
+        # records. The planning API holds a student-level row lock.
+        revision_id = uuid4()
+
+        self._session.add(
+            StudyPlanRevisionRecord(
+                id=revision_id,
+                plan_id=plan.id,
+                student_id=student_id,
+                revision_number=(previous_number or 0) + 1,
+                result_snapshot=result_snapshot,
+                generated_at=generated_at,
+                recorded_at=datetime.now(timezone.utc),
+            )
+        )
+
+        # Ensure the revision exists before adding its child blocks.
+        self._session.flush()
+
+        self._session.add_all(
+            StudyPlanRevisionBlockRecord(
+                revision_id=revision_id,
+                block_id=block.id,
+                student_id=student_id,
+                task_id=block.task_id,
+                start_at=block.interval.start_at,
+                end_at=block.interval.end_at,
+            )
+            for block in plan.blocks
+        )
+
 
         # The caller, not this repository, commits the transaction.
         self._session.flush()
