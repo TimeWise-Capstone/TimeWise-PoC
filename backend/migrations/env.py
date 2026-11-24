@@ -21,6 +21,7 @@ from app.infrastructure.models import (  # noqa: F401
     study_block,
     study_plan,
     study_plan_revision,
+    study_session_report,
 )
 
 
