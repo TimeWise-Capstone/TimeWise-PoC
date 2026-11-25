@@ -1523,3 +1523,619 @@ def test_authenticated_reporting_and_recovery_on_postgresql(
 
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["ready", "partial", "concurrent", "rollback"],
+)
+def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
+    """Exercise real authenticated acceptance and committed PostgreSQL state."""
+
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from app.api.v1 import recovery_preview
+    from app.infrastructure.repositories.study_plan_repository import (
+        SqlAlchemyStudyPlanRepository,
+    )
+
+    url_text = os.environ[
+        "TIMEWISE_FA2_RECOVERY_TEST_DATABASE_URL"
+    ]
+
+    parsed = make_url(url_text)
+
+    for key, value in EXPECTED.items():
+        assert getattr(parsed, key) == value
+
+    assert not parsed.query
+
+    engine = create_engine(parsed, pool_pre_ping=True)
+
+    try:
+        assert_isolated(engine)
+
+        student, other, course, task, plan = (
+            uuid4() for _ in range(5)
+        )
+
+        past_window = uuid4()
+        future_window = uuid4()
+
+        now = datetime.now(timezone.utc).replace(
+            second=0, microsecond=0
+        )
+
+        clock = {"now": now}
+
+        auth_token = secrets.token_urlsafe(48)
+        headers = {"Authorization": f"Bearer {auth_token}"}
+
+        monkeypatch.setenv("TIMEWISE_DATABASE_URL", url_text)
+        monkeypatch.setenv("TIMEWISE_ENVIRONMENT", "development")
+        monkeypatch.setenv("TIMEWISE_AUTH_MODE", "local-demo")
+        monkeypatch.setenv("TIMEWISE_DEMO_STUDENT_ID", str(student))
+        monkeypatch.setenv("TIMEWISE_DEMO_TOKEN", auth_token)
+        monkeypatch.setenv(
+            "TIMEWISE_RECOVERY_SIGNING_KEY_HEX",
+            secrets.token_hex(32),
+        )
+
+        monkeypatch.setattr(
+            recovery_preview,
+            "recovery_server_now",
+            lambda: clock["now"],
+        )
+
+        plan_path = f"/api/v1/planning/plans/{plan}"
+
+        def report_path(revision_id, block_id):
+            return (
+                f"/api/v1/planning/revisions/{revision_id}"
+                f"/blocks/{block_id}/report"
+            )
+
+        def full_state():
+            result = read_immutable_state(engine)
+
+            with engine.connect() as connection:
+                result["study_session_reports"] = [
+                    dict(row)
+                    for row in connection.execute(text(
+                        "SELECT * FROM study_session_reports "
+                        "ORDER BY revision_id, block_id"
+                    )).mappings()
+                ]
+
+            return result
+
+        def remaining_effort():
+            with Session(engine) as session:
+                return session.get(
+                    AcademicTaskRecord, task
+                ).remaining_effort_minutes
+
+        def signed_preview(client, revision_id, status):
+            before = full_state()
+
+            response = client.post(
+                f"/api/v1/planning/revisions/{revision_id}/recovery/preview",
+                headers=headers,
+                json={
+                    "evaluated_at": clock["now"].isoformat(),
+                    "max_block_minutes": 60,
+                    "for_acceptance": True,
+                },
+            )
+
+            assert response.status_code == 200, response.status_code
+
+            preview = response.json()
+
+            assert preview["status"] == status
+            assert preview["can_propose_blocks"] is True
+            assert isinstance(preview["proposal_token"], str)
+            assert full_state() == before
+
+            return preview
+
+        try:
+            # Seed only UUID-scoped test data.
+            with engine.begin() as connection:
+                with Session(bind=connection) as session:
+                    session.add_all([
+                        StudentRecord(id=student),
+                        StudentRecord(id=other),
+                    ])
+                    session.flush()
+
+                    session.add(CourseRecord(
+                        id=course,
+                        student_id=student,
+                        code="FA2PG902",
+                        name="Isolated Recovery Acceptance",
+                        term="Test Term",
+                    ))
+                    session.flush()
+
+                    writer = SqlAlchemySchedulingInputsWriter(session)
+
+                    writer.save_task_for_student(
+                        student,
+                        AcademicTask(
+                            id=task,
+                            course_id=course,
+                            title="Recover academic study progress",
+                            due_at=now + timedelta(days=2),
+                            weight_percent=Decimal("25"),
+                            estimated_effort_minutes=180,
+                            remaining_effort_minutes=180,
+                            difficulty=3,
+                        ),
+                    )
+
+                    for identifier, start, end in (
+                        (
+                            past_window,
+                            now - timedelta(hours=2),
+                            now - timedelta(hours=1),
+                        ),
+                        (
+                            future_window,
+                            now + timedelta(hours=1),
+                            now + timedelta(hours=5),
+                        ),
+                    ):
+                        writer.save_availability_for_student(
+                            student,
+                            AvailabilityWindow(
+                                id=identifier,
+                                student_id=student,
+                                interval=TimeInterval(start, end),
+                            ),
+                        )
+
+            with TestClient(
+                create_app(),
+                raise_server_exceptions=False,
+            ) as client:
+
+                generation = client.put(
+                    plan_path,
+                    headers=headers,
+                    json={
+                        "evaluated_at": (
+                            now - timedelta(hours=4)
+                        ).isoformat(),
+                    },
+                )
+
+                assert generation.status_code == 200
+                generated = generation.json()
+
+                assert generated["total_scheduled_minutes"] == 180
+                assert len(generated["blocks"]) == 3
+
+                blocks = sorted(
+                    generated["blocks"],
+                    key=lambda block: block["interval"]["start_at"],
+                )
+
+                past = blocks[0]
+                protected = blocks[1:]
+
+                revisions = client.get(
+                    f"{plan_path}/revisions",
+                    headers=headers,
+                )
+
+                assert revisions.status_code == 200
+
+                original_revisions = revisions.json()["revisions"]
+
+                assert len(original_revisions) == 1
+
+                source = original_revisions[0]["revision_id"]
+
+                submitted = client.put(
+                    report_path(source, past["id"]),
+                    headers=headers,
+                    json={
+                        "outcome": "partially_completed",
+                        "completed_minutes": 30,
+                        "reported_at": (
+                            now - timedelta(minutes=1)
+                        ).isoformat(),
+                    },
+                )
+
+                assert submitted.status_code == 200
+                assert remaining_effort() == 180
+
+                if scenario == "partial":
+                    # Preserve both protected hours, but leave
+                    # only ten additional minutes for recovery.
+                    with Session(engine) as session:
+                        with session.begin():
+                            assert lock_student_for_update(
+                                session, student
+                            )
+
+                            SqlAlchemySchedulingInputsWriter(
+                                session
+                            ).save_availability_for_student(
+                                student,
+                                AvailabilityWindow(
+                                    id=future_window,
+                                    student_id=student,
+                                    interval=TimeInterval(
+                                        now + timedelta(hours=1),
+                                        now + timedelta(
+                                            hours=3, minutes=10
+                                        ),
+                                    ),
+                                ),
+                            )
+
+                expected_status = (
+                    "partial" if scenario == "partial"
+                    else "ready"
+                )
+
+                preview = signed_preview(
+                    client, source, expected_status
+                )
+
+                assert {
+                    block["id"]
+                    for block in preview["protected_blocks"]
+                } == {
+                    block["id"]
+                    for block in protected
+                }
+
+                accept_path = (
+                    f"/api/v1/planning/revisions/{source}"
+                    "/recovery/accept"
+                )
+
+                body = {
+                    "proposal_token": preview["proposal_token"],
+                    "confirmed": True,
+                }
+
+                before = full_state()
+
+                # Foreign authenticated student must not accept.
+                monkeypatch.setenv(
+                    "TIMEWISE_DEMO_STUDENT_ID", str(other)
+                )
+
+                foreign = client.post(
+                    accept_path,
+                    headers=headers,
+                    json=body,
+                )
+
+                assert foreign.status_code == 404
+                assert full_state() == before
+
+                monkeypatch.setenv(
+                    "TIMEWISE_DEMO_STUDENT_ID", str(student)
+                )
+
+                clock["now"] = now + timedelta(seconds=2)
+
+                if scenario == "rollback":
+                    real_save = (
+                        SqlAlchemyStudyPlanRepository.save_for_student
+                    )
+
+                    def fail_after_save(repository, *args, **kwargs):
+                        real_save(repository, *args, **kwargs)
+                        raise RuntimeError(
+                            "Injected test persistence failure."
+                        )
+
+                    with monkeypatch.context() as patch:
+                        patch.setattr(
+                            SqlAlchemyStudyPlanRepository,
+                            "save_for_student",
+                            fail_after_save,
+                        )
+
+                        failed = client.post(
+                            accept_path,
+                            headers=headers,
+                            json=body,
+                        )
+
+                        assert failed.status_code == 500
+
+                    assert full_state() == before
+                    assert remaining_effort() == 180
+
+                    print(
+                        "PASS: PostgreSQL rollback restored "
+                        "effort, current plan and revision history."
+                    )
+
+                if scenario == "concurrent":
+                    barrier = Barrier(2, timeout=10)
+
+                    def submit_acceptance():
+                        with TestClient(
+                            create_app(),
+                            raise_server_exceptions=False,
+                        ) as concurrent_client:
+                            barrier.wait()
+
+                            return concurrent_client.post(
+                                accept_path,
+                                headers=headers,
+                                json=body,
+                            )
+
+                    with ThreadPoolExecutor(max_workers=2) as workers:
+                        futures = [
+                            workers.submit(submit_acceptance)
+                            for _ in range(2)
+                        ]
+
+                        first, second = [
+                            future.result(timeout=30)
+                            for future in futures
+                        ]
+
+                    assert first.status_code == 200
+                    assert second.status_code == 200
+                    assert first.json() == second.json()
+
+                    response = first
+
+                    print(
+                        "PASS: Concurrent acceptance requests "
+                        "returned one identical accepted revision."
+                    )
+
+                else:
+                    response = client.post(
+                        accept_path,
+                        headers=headers,
+                        json=body,
+                    )
+
+                assert response.status_code == 200
+
+                accepted = response.json()
+
+                assert accepted["revision_number"] == 2
+                assert accepted["source_revision_id"] == source
+                assert accepted["plan"]["plan_id"] == str(plan)
+
+                accepted_id = accepted["revision_id"]
+
+                expected_minutes = (
+                    130 if scenario == "partial" else 150
+                )
+
+                expected_shortage = 150 - expected_minutes
+
+                assert (
+                    accepted["plan"]["total_scheduled_minutes"]
+                    == expected_minutes
+                )
+
+                assert accepted["plan"]["allocations"] == [{
+                    "task_id": str(task),
+                    "allocated_minutes": expected_minutes,
+                    "unallocated_minutes": expected_shortage,
+                }]
+
+                assert remaining_effort() == 150
+
+                # Check committed data through fresh SQL connections.
+                after = full_state()
+
+                assert len(after["study_plan_revisions"]) == 2
+
+                assert after["study_session_reports"] == (
+                    before["study_session_reports"]
+                )
+
+                old_revision = before["study_plan_revisions"][0]
+
+                assert old_revision in after["study_plan_revisions"]
+
+                assert all(
+                    block in after["study_plan_revision_blocks"]
+                    for block in before["study_plan_revision_blocks"]
+                )
+
+                with Session(engine) as fresh:
+                    stored = fresh.get(
+                        StudyPlanRevisionRecord,
+                        UUID(accepted_id),
+                    )
+
+                    assert stored is not None
+                    assert stored.revision_number == 2
+
+                    lineage = stored.result_snapshot[
+                        "recovery_acceptance"
+                    ]
+
+                    assert lineage["source_revision_id"] == source
+                    assert set(lineage["retained_block_ids"]) == {
+                        block["id"] for block in protected
+                    }
+
+                    assert lineage["receipt"]["token_sha256"]
+
+                latest = client.get(
+                    "/api/v1/planning/plans/latest",
+                    headers=headers,
+                )
+
+                assert latest.status_code == 200
+                assert latest.json() == accepted["plan"]
+
+                print(
+                    f"PASS: {scenario} acceptance committed "
+                    f"{expected_minutes} scheduled minutes, "
+                    f"{expected_shortage} unallocated minutes "
+                    "and 150 minutes of remaining effort."
+                )
+
+                # Exact successful retry remains valid after expiry.
+                clock["now"] = now + timedelta(minutes=10)
+
+                retry = client.post(
+                    accept_path,
+                    headers=headers,
+                    json=body,
+                )
+
+                assert retry.status_code == 200
+                assert retry.json() == accepted
+                assert full_state() == after
+
+                print(
+                    "PASS: Expired exact retry preserved "
+                    "the accepted PostgreSQL revision."
+                )
+
+                if scenario == "ready":
+                    # The first retained session now ends.
+                    retained = protected[0]
+
+                    reported_at = datetime.fromisoformat(
+                        retained["interval"]["end_at"]
+                    )
+
+                    clock["now"] = reported_at
+
+                    report_body = {
+                        "outcome": "partially_completed",
+                        "completed_minutes": 20,
+                        "reported_at": reported_at.isoformat(),
+                    }
+
+                    old_alias = report_path(
+                        source, retained["id"]
+                    )
+
+                    new_alias = report_path(
+                        accepted_id, retained["id"]
+                    )
+
+                    original_report = client.put(
+                        old_alias,
+                        headers=headers,
+                        json=report_body,
+                    )
+
+                    alias_retry = client.put(
+                        new_alias,
+                        headers=headers,
+                        json=report_body,
+                    )
+
+                    assert original_report.status_code == 200
+                    assert alias_retry.status_code == 200
+
+                    original_payload = original_report.json()
+                    alias_payload = alias_retry.json()
+
+                    assert original_payload.pop(
+                        "revision_id"
+                    ) == source
+
+                    assert alias_payload.pop(
+                        "revision_id"
+                    ) == accepted_id
+
+                    assert original_payload == alias_payload
+
+                    with Session(engine) as fresh:
+                        rows = fresh.scalars(
+                            select(StudySessionReportRecord).where(
+                                StudySessionReportRecord.block_id
+                                == UUID(retained["id"])
+                            )
+                        ).all()
+
+                        assert len(rows) == 1
+
+                        assert rows[0].revision_id == UUID(source)
+                        assert rows[0].completed_minutes == 20
+
+                    print(
+                        "PASS: Retained aliases resolved "
+                        "to one committed historical report."
+                    )
+
+                    second_preview = signed_preview(
+                        client, accepted_id, "ready"
+                    )
+
+                    second_path = (
+                        f"/api/v1/planning/revisions/{accepted_id}"
+                        "/recovery/accept"
+                    )
+
+                    clock["now"] += timedelta(seconds=2)
+
+                    second_response = client.post(
+                        second_path,
+                        headers=headers,
+                        json={
+                            "proposal_token":
+                                second_preview["proposal_token"],
+                            "confirmed": True,
+                        },
+                    )
+
+                    assert second_response.status_code == 200
+
+                    second_result = second_response.json()
+
+                    assert second_result["revision_number"] == 3
+
+                    assert (
+                        second_result["plan"]["total_scheduled_minutes"]
+                        == 130
+                    )
+
+                    assert remaining_effort() == 130
+
+                    final_state = full_state()
+
+                    assert len(
+                        final_state["study_plan_revisions"]
+                    ) == 3
+
+                    assert len(
+                        final_state["study_session_reports"]
+                    ) == 2
+
+                    print(
+                        "PASS: Repeated PostgreSQL recovery "
+                        "reconciled effort from 180 to 150 to 130 "
+                        "without counting progress twice."
+                    )
+
+        finally:
+            cleanup_fixture(
+                engine, student, other, course, task, plan
+            )
+
+            assert_isolated(engine)
+
+            print(
+                "PASS: UUID-scoped acceptance fixture removed."
+            )
+
+    finally:
+        engine.dispose()
