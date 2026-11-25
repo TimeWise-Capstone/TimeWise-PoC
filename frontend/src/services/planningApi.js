@@ -189,6 +189,26 @@ export function previewHistoricalStudyPlanRecovery(revisionId, settings) {
   );
 }
 
+// Explicit FA2 recovery acceptance.
+export function acceptHistoricalStudyPlanRecovery(
+  revisionId,
+  proposalToken,
+) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/recovery/accept`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        proposal_token: proposalToken,
+        confirmed: true,
+      }),
+    },
+  );
+}
+
 // FA1 assessments
 
 export function listAssessments(courseId) {

@@ -515,6 +515,7 @@ test(
     expect(previewRequests[0].payload).toEqual({
       evaluated_at: previewRequests[0].payload.evaluated_at,
       max_block_minutes: 60,
+      for_acceptance: true,
     });
 
     expect(
@@ -872,8 +873,8 @@ test(
 );
 
 
-// M9.6.2J.1: Signed proposal references are not acceptance
-// controls and must not change the existing read-only UI.
+// Signed proposal references enable explicit confirmation.
+// Previewing remains read-only until the student accepts.
 
 const SYNTHETIC_PROPOSAL_REFERENCE =
   "synthetic-recovery-reference-for-compatibility-tests-only";
@@ -961,7 +962,15 @@ for (const scenario of [
         recovery.getByRole("button", {
           name: /apply recovery|accept recovery/i,
         }),
-      ).toHaveCount(0);
+      ).toHaveCount(scenario.token ? 1 : 0);
+
+      if (scenario.token) {
+        await expect(
+          recovery.getByRole("button", {
+            name: "Accept recovery plan",
+          }),
+        ).toBeDisabled();
+      }
 
       expect(previewRequests).toHaveLength(1);
 
@@ -969,6 +978,7 @@ for (const scenario of [
         evaluated_at:
           previewRequests[0].payload.evaluated_at,
         max_block_minutes: 60,
+        for_acceptance: true,
       });
 
       expect(
@@ -995,3 +1005,238 @@ for (const scenario of [
     },
   );
 }
+
+
+const ACCEPTED_REVISION =
+  "88888888-8888-4888-8888-888888888888";
+
+const ACCEPTANCE_PATH =
+  `/api/v1/planning/revisions/${LATEST}/recovery/accept`;
+
+async function acceptanceScenario(page, status = "ready", failures = []) {
+  const trace = await openRecovery(page, {
+    status,
+    proposalToken: SYNTHETIC_PROPOSAL_REFERENCE,
+  });
+
+  const calls = [];
+  const proposal = makePreview(LATEST, status);
+  const scheduled = status === "partial" ? 80 : 95;
+
+  const recovered = {
+    ...savedPlan,
+    evaluated_at: proposal.evaluated_at,
+    blocks: [
+      ...proposal.protected_blocks,
+      ...proposal.proposed_blocks,
+    ],
+    total_scheduled_minutes: scheduled,
+    priorities: proposal.priorities,
+    allocations: [{
+      task_id: TASK,
+      allocated_minutes: scheduled,
+      unallocated_minutes: proposal.unallocated_minutes,
+    }],
+  };
+
+  await page.route(`**${ACCEPTANCE_PATH}`, async (route) => {
+    calls.push(route.request().postDataJSON());
+
+    const failure = failures.shift();
+
+    if (failure) {
+      return respond(route, failure, {
+        detail: "Recovery acceptance could not be completed.",
+      });
+    }
+
+    return respond(route, 200, {
+      source_revision_id: LATEST,
+      revision_id: ACCEPTED_REVISION,
+      revision_number: 3,
+      plan: recovered,
+    });
+  });
+
+  await page.route(
+    "**/api/v1/planning/plans/latest",
+    (route) => respond(route, 200, recovered),
+  );
+
+  await page.route(
+    "**/api/v1/scheduling-inputs/tasks",
+    (route) => respond(route, 200, [{
+      id: TASK,
+      course_id: COURSE,
+      title: "Example saved task",
+      due_at: "2026-11-25T18:00:00Z",
+      weight_percent: 25,
+      estimated_effort_minutes: 120,
+      remaining_effort_minutes: 95,
+      difficulty: 3,
+      source_assessment_id: null,
+    }]),
+  );
+
+  await page.route(
+    `**/api/v1/planning/plans/${PLAN}/revisions`,
+    (route) => respond(route, 200, {
+      plan_id: PLAN,
+      revisions: [
+        {
+          revision_id: ACCEPTED_REVISION,
+          revision_number: 3,
+          generated_at: proposal.evaluated_at,
+          recorded_at: proposal.evaluated_at,
+          is_latest: true,
+          snapshot_present: true,
+        },
+        ...revisions.revisions.map((revision) => ({
+          ...revision,
+          is_latest: false,
+        })),
+      ],
+    }),
+  );
+
+  await trace.recovery.getByRole("button", {
+    name: "Generate recovery preview",
+  }).click();
+
+  await expect(trace.recovery.getByRole("button", {
+    name: "Accept recovery plan",
+  })).toBeDisabled();
+
+  return { ...trace, calls, scheduled };
+}
+
+
+for (const status of ["ready", "partial"]) {
+  test(`explicit ${status} acceptance refreshes saved plan and history`, async ({ page }) => {
+    const { recovery, calls, scheduled } =
+      await acceptanceScenario(page, status);
+
+    expect(calls).toHaveLength(0);
+
+    await recovery.getByRole("checkbox", {
+      name: "I confirm this recovery plan",
+    }).check();
+
+    await recovery.getByRole("button", {
+      name: "Accept recovery plan",
+    }).click();
+
+    await expect(page.getByText(
+      "Recovery saved successfully. Revision 3 was accepted.",
+    )).toBeVisible();
+
+    expect(calls).toEqual([{
+      proposal_token: SYNTHETIC_PROPOSAL_REFERENCE,
+      confirmed: true,
+    }]);
+
+    await expect(page.getByRole("region", {
+      name: "Study plan summary",
+    })).toContainText(`${scheduled} min`);
+
+    await expect(page.locator(
+      'input[type="number"][min="0"][step="1"]',
+    )).toHaveValue("95");
+
+    await expect(page.getByRole("region", {
+      name: "Study plan history",
+    }).getByRole("button", {
+      name: "View plan history",
+    })).toBeVisible();
+
+    await page.getByRole("button", {
+      name: "View plan history",
+    }).click();
+
+    await expect(page.getByRole("button", {
+      name: "Revision 3 (Latest)",
+    })).toBeVisible();
+
+    await expect(page.locator("body")).not.toContainText(
+      SYNTHETIC_PROPOSAL_REFERENCE,
+    );
+  });
+}
+
+
+test("cancelling recovery confirmation does not persist a plan", async ({ page }) => {
+  const { recovery, calls } = await acceptanceScenario(page);
+
+  await recovery.getByRole("checkbox", {
+    name: "I confirm this recovery plan",
+  }).check();
+
+  await recovery.getByRole("button", {
+    name: "Cancel confirmation",
+  }).click();
+
+  await expect(recovery.getByRole("button", {
+    name: "Accept recovery plan",
+  })).toBeDisabled();
+
+  expect(calls).toHaveLength(0);
+});
+
+
+test("stale acceptance requires a fresh preview", async ({ page }) => {
+  const { recovery, calls } = await acceptanceScenario(
+    page, "ready", [409],
+  );
+
+  await recovery.getByRole("checkbox", {
+    name: "I confirm this recovery plan",
+  }).check();
+
+  await recovery.getByRole("button", {
+    name: "Accept recovery plan",
+  }).click();
+
+  await expect(recovery.getByRole("alert")).toContainText(
+    "Generate a fresh preview",
+  );
+
+  await expect(recovery.getByRole("button", {
+    name: "Accept recovery plan",
+  })).toHaveCount(0);
+
+  expect(calls).toHaveLength(1);
+});
+
+
+test("uncertain acceptance retries the exact same token", async ({ page }) => {
+  const { recovery, calls } = await acceptanceScenario(
+    page, "ready", [503],
+  );
+
+  await recovery.getByRole("checkbox", {
+    name: "I confirm this recovery plan",
+  }).check();
+
+  await recovery.getByRole("button", {
+    name: "Accept recovery plan",
+  }).click();
+
+  await expect(recovery.getByRole("alert")).toContainText(
+    "could not be verified",
+  );
+
+  await expect(recovery.getByRole("button", {
+    name: "Refresh recovery preview",
+  })).toBeDisabled();
+
+  await recovery.getByRole("button", {
+    name: "Retry recovery acceptance",
+  }).click();
+
+  await expect(page.getByText(
+    "Recovery saved successfully. Revision 3 was accepted.",
+  )).toBeVisible();
+
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toEqual(calls[1]);
+});

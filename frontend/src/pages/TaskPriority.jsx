@@ -325,6 +325,9 @@ export default function TaskPriority() {
   }, []);
 
   const [plan, setPlan] = useState(null);
+  const [acceptanceBusy, setAcceptanceBusy] = useState(false);
+  const [acceptanceNotice, setAcceptanceNotice] = useState("");
+  const [historyVersion, setHistoryVersion] = useState(0);
   // Retain the same ID when regenerating, even if edits hide the old result.
   const [persistedPlanId, setPersistedPlanId] = useState(null);
   const [planOrigin, setPlanOrigin] = useState(null);
@@ -552,8 +555,68 @@ export default function TaskPriority() {
     (item) => !item.persisted || item.dirty,
   );
 
+  async function refreshAfterAcceptance(accepted) {
+    setAcceptanceNotice(
+      `Recovery saved successfully. Revision ${accepted.revision_number} was accepted.`,
+    );
+
+    try {
+      // Reload authoritative saved state rather than subtracting
+      // effort again in JavaScript or treating the receipt as
+      // necessarily the current plan.
+      const [saved, records] = await Promise.all([
+        getLatestPersistentStudyPlan(),
+        listAcademicTasks(),
+      ]);
+
+      if (
+        !saved ||
+        typeof saved.plan_id !== "string" ||
+        !Array.isArray(saved.blocks) ||
+        !Array.isArray(saved.priorities) ||
+        !Array.isArray(saved.allocations) ||
+        !Number.isFinite(saved.total_scheduled_minutes) ||
+        typeof saved.explanation_available !== "boolean" ||
+        !Array.isArray(records)
+      ) {
+        throw new Error("Invalid saved state.");
+      }
+
+      const refreshedTasks = records.map((record) => ({
+        id: record.id,
+        course: record.course_id,
+        title: record.title,
+        dueAt: datetimeLocal(record.due_at),
+        weight: String(record.weight_percent),
+        estimatedMinutes: String(record.estimated_effort_minutes),
+        remainingMinutes: String(record.remaining_effort_minutes),
+        difficulty: String(record.difficulty),
+        sourceAssessmentId: record.source_assessment_id ?? null,
+        persisted: true,
+        dirty: false,
+      }));
+
+      setTasks(refreshedTasks);
+      setPlan(saved);
+      setPersistedPlanId(saved.plan_id);
+      setPlanOrigin("saved");
+      setSelectedTaskId(null);
+      setRecoveredPlanHidden(false);
+      setRecoveryError("");
+      setTasksError("");
+      setHistoryVersion((version) => version + 1);
+    } catch {
+      // Acceptance succeeded, but the local display could
+      // not be refreshed. Prevent stale task saves.
+      setPlan(null);
+      setTasksError("Recovery was saved. Reload to refresh academic effort.");
+      setRecoveryError("Recovery was saved. Reload to retrieve the updated plan.");
+    }
+  }
+
   async function generate(event) {
     event.preventDefault();
+    if (acceptanceBusy) return;
     setError("");
 
     if (recoveryLoading || recoveryError) {
@@ -636,6 +699,7 @@ export default function TaskPriority() {
       <form onSubmit={generate} className="panel tp-panel tw-planning-form">
         <fieldset
           disabled={
+            acceptanceBusy ||
             loading ||
             recoveryLoading ||
             tasksLoading ||
@@ -1137,6 +1201,12 @@ export default function TaskPriority() {
         </p>
       )}
 
+      {acceptanceNotice && (
+        <p role="status" className="tp-panel-subtext">
+          {acceptanceNotice}
+        </p>
+      )}
+
       {plan && (
         <div aria-label="Generated study plan" aria-live="polite">
           {planOrigin === "saved" && (
@@ -1161,9 +1231,26 @@ export default function TaskPriority() {
           )}
           {persistedPlanId && (
             <StudyPlanHistory
-              key={persistedPlanId}
+              key={`${persistedPlanId}:${historyVersion}`}
               planId={persistedPlanId}
               taskById={taskById}
+              canAccept={
+                !hasUnsavedInputs &&
+                !loading &&
+                !tasksLoading &&
+                !availabilityLoading &&
+                !commitmentsLoading &&
+                !tasksError &&
+                !availabilityError &&
+                !commitmentsError &&
+                !recoveryError &&
+                !savingTaskId &&
+                !savingWindowId &&
+                !savingCommitmentId
+              }
+              acceptanceBusy={acceptanceBusy}
+              onAcceptanceBusyChange={setAcceptanceBusy}
+              onAccepted={refreshAfterAcceptance}
             />
           )}
           <section className="tp-summary-grid" aria-label="Study plan summary">
@@ -1317,8 +1404,8 @@ export default function TaskPriority() {
               )}
               <div className="tp-capacity-note">
                 {planOrigin === "saved"
-                  ? "Recovered from PostgreSQL. Plan acceptance and manual block adjustment are not implemented yet."
-                  : "Saved to PostgreSQL. Plan acceptance and manual block adjustment are not implemented yet."}
+                  ? "Recovered from PostgreSQL. Use plan history to review and confirm adaptive recovery. Manual block adjustment is not implemented yet."
+                  : "Saved to PostgreSQL. Use plan history to review and confirm adaptive recovery. Manual block adjustment is not implemented yet."}
               </div>
             </div>
           </section>

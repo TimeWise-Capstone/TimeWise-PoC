@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   previewHistoricalStudyPlanRecovery,
+  acceptHistoricalStudyPlanRecovery,
 } from "../services/planningApi.js";
 
 const STATUS_LABELS = {
@@ -190,24 +191,107 @@ function RecoveryBlocks({ title, blocks, taskById }) {
 }
 
 /**
- * FA2 read-only recovery preview for one historical revision.
+ * FA2 recovery preview and explicit student acceptance.
  *
- * The student explicitly requests every calculation.
- * This component never applies or saves a proposed schedule.
+ * Previewing remains read-only. Only confirmed acceptance
+ * can persist a server-authenticated recovery proposal.
  */
 export default function StudyPlanRecoveryPreview({
   revisionId,
   planId,
   revisionNumber,
   taskById = {},
+  canAccept = false,
+  onAcceptanceBusyChange,
+  onAccepted,
 }) {
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const acceptingRef = useRef(false);
+
+  const hasAcceptanceToken =
+    preview?.can_propose_blocks === true &&
+    ["ready", "partial"].includes(preview.status) &&
+    typeof preview.proposal_token === "string" &&
+    preview.proposal_token.length > 0 &&
+    preview.proposal_token.length <= 4096;
+
+  async function acceptPreview() {
+    if (
+      acceptingRef.current ||
+      !hasAcceptanceToken ||
+      !confirmed ||
+      !canAccept
+    ) return;
+
+    acceptingRef.current = true;
+    setAccepting(true);
+    setError("");
+    onAcceptanceBusyChange?.(true);
+
+    let releaseInputs = true;
+
+    try {
+      const result = await acceptHistoricalStudyPlanRecovery(
+        revisionId,
+        preview.proposal_token,
+      );
+
+      if (
+        !result ||
+        result.source_revision_id !== revisionId ||
+        typeof result.revision_id !== "string" ||
+        result.revision_id === revisionId ||
+        result.revision_number !== revisionNumber + 1 ||
+        result.plan?.plan_id !== planId ||
+        !Array.isArray(result.plan.blocks) ||
+        !Array.isArray(result.plan.priorities) ||
+        !Array.isArray(result.plan.allocations)
+      ) {
+        throw new Error("Invalid acceptance response.");
+      }
+
+      setPreview(null);
+      setConfirmed(false);
+      setUncertain(false);
+
+      await onAccepted?.(result);
+    } catch (failure) {
+      if (failure?.status === 409) {
+        setPreview(null);
+        setConfirmed(false);
+        setUncertain(false);
+        setError(
+          "This recovery proposal is no longer eligible. Generate a fresh preview.",
+        );
+      } else {
+        // A transport failure does not establish whether
+        // the database transaction committed. Retry the
+        // exact token rather than creating another proposal.
+        releaseInputs = false;
+        setUncertain(true);
+        setError(
+          "Recovery acceptance could not be verified. Retry the same confirmation or reload the page to check your saved plan.",
+        );
+      }
+    } finally {
+      acceptingRef.current = false;
+      setAccepting(false);
+
+      if (releaseInputs) {
+        onAcceptanceBusyChange?.(false);
+      }
+    }
+  }
 
   async function generatePreview() {
-    if (loading) return;
+    if (loading || acceptingRef.current || uncertain) return;
 
+    setConfirmed(false);
     setLoading(true);
     setError("");
     setPreview(null);
@@ -218,6 +302,7 @@ export default function StudyPlanRecoveryPreview({
         {
           evaluated_at: new Date().toISOString(),
           max_block_minutes: 60,
+          for_acceptance: true,
         },
       );
 
@@ -256,7 +341,7 @@ export default function StudyPlanRecoveryPreview({
       <button
         className="btn"
         type="button"
-        disabled={loading}
+        disabled={loading || accepting || uncertain}
         onClick={() => void generatePreview()}
       >
         {loading
@@ -368,8 +453,8 @@ export default function StudyPlanRecoveryPreview({
 
                     {balance.progress_write_required === true && (
                       <p className="tp-panel-subtext">
-                        Task effort may require reconciliation
-                        before any future recovery acceptance.
+                        Confirming recovery will reconcile
+                        this reported academic progress.
                       </p>
                     )}
                   </li>
@@ -431,9 +516,85 @@ export default function StudyPlanRecoveryPreview({
             </div>
           )}
 
+          {hasAcceptanceToken && (
+            <div className="tp-capacity-note">
+              <h4>Confirm Recovery Plan</h4>
+
+              <p>
+                Accepting will save the proposed schedule,
+                preserve protected sessions and reconcile
+                reported study progress.
+              </p>
+
+              {preview.status === "partial" && (
+                <p>
+                  {preview.unallocated_minutes} minutes will
+                  remain unscheduled after acceptance.
+                </p>
+              )}
+
+              {!canAccept && (
+                <p className="tp-panel-subtext">
+                  Wait until saved academic inputs are available
+                  before confirming recovery.
+                </p>
+              )}
+
+              <label className="tw-checkbox">
+                <input
+                  type="checkbox"
+                  checked={confirmed}
+                  disabled={accepting || uncertain || !canAccept}
+                  onChange={(event) =>
+                    setConfirmed(event.target.checked)
+                  }
+                />
+                {" "}
+                I confirm this recovery plan
+              </label>
+
+              <div className="tp-action-row">
+                <button
+                  className="btn primary"
+                  type="button"
+                  disabled={!confirmed || accepting || !canAccept}
+                  onClick={() => void acceptPreview()}
+                >
+                  {accepting
+                    ? "Saving recovery..."
+                    : uncertain
+                      ? "Retry recovery acceptance"
+                      : "Accept recovery plan"}
+                </button>
+
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={accepting || uncertain}
+                  onClick={() => setConfirmed(false)}
+                >
+                  Cancel confirmation
+                </button>
+              </div>
+
+              {accepting && (
+                <p role="status">
+                  Saving your confirmed recovery plan...
+                </p>
+              )}
+            </div>
+          )}
+
+          {preview.can_propose_blocks && !hasAcceptanceToken && (
+            <p className="tp-panel-subtext">
+              This preview cannot currently be accepted.
+              Refresh the preview to obtain an eligible proposal.
+            </p>
+          )}
+
           <p className="tp-panel-subtext">
             If study progress or availability changes,
-            generate a fresh preview. Previewing never
+            generate a fresh preview. Previewing alone never
             authorizes or saves a replacement schedule.
           </p>
         </div>

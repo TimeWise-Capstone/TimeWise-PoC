@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   previewHistoricalStudyPlanRecovery,
+  acceptHistoricalStudyPlanRecovery,
 } from "./planningApi.js";
 
 const REVISION_ID = "11111111-1111-4111-8111-111111111111";
@@ -383,3 +384,63 @@ for (const scenario of [
     },
   );
 }
+
+
+test("FA2: acceptance sends only the signed token and confirmation", async () => {
+  const calls = [];
+  const accepted = {
+    source_revision_id: REVISION_ID,
+    revision_id: "accepted-revision",
+    revision_number: 3,
+    plan: { plan_id: PLAN_ID },
+  };
+
+  await withMockFetch(
+    async (url, options) => {
+      calls.push({ url, options });
+      return okJson(accepted);
+    },
+    async () => {
+      assert.deepEqual(
+        await acceptHistoricalStudyPlanRecovery(
+          REVISION_ID,
+          "synthetic-test-reference",
+        ),
+        accepted,
+      );
+    },
+  );
+
+  assert.equal(calls.length, 1);
+  assert.equal(
+    calls[0].url,
+    `/api/v1/planning/revisions/${REVISION_ID}/recovery/accept`,
+  );
+  assert.equal(calls[0].options.method, "POST");
+  assert.deepEqual(JSON.parse(calls[0].options.body), {
+    proposal_token: "synthetic-test-reference",
+    confirmed: true,
+  });
+});
+
+
+test("FA2: acceptance preserves stale-proposal HTTP status", async () => {
+  await withMockFetch(
+    async () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        detail: "Recovery proposal is no longer eligible.",
+      }),
+    }),
+    async () => {
+      await assert.rejects(
+        acceptHistoricalStudyPlanRecovery(
+          REVISION_ID,
+          "synthetic-test-reference",
+        ),
+        (error) => error.status === 409,
+      );
+    },
+  );
+});

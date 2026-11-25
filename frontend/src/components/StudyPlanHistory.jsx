@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import StudySessionProgress from "./StudySessionProgress.jsx";
 import StudyPlanRecoveryPreview from "./StudyPlanRecoveryPreview.jsx";
 
@@ -34,7 +34,17 @@ function formatHistoricalTime(value) {
 export default function StudyPlanHistory({
   planId,
   taskById = {},
+  canAccept = false,
+  acceptanceBusy = false,
+  onAcceptanceBusyChange,
+  onAccepted,
 }) {
+  const acceptanceBusyRef = useRef(false);
+
+  function changeAcceptanceBusy(value) {
+    acceptanceBusyRef.current = value;
+    onAcceptanceBusyChange?.(value);
+  }
   const [expanded, setExpanded] = useState(false);
 
   const [history, setHistory] = useState(null);
@@ -142,6 +152,7 @@ export default function StudyPlanHistory({
         className="btn"
         type="button"
         onClick={toggleHistory}
+        disabled={acceptanceBusy}
         aria-expanded={expanded}
       >
         {expanded ? "Hide plan history" : "View plan history"}
@@ -188,7 +199,7 @@ export default function StudyPlanHistory({
                     <button
                       className="btn"
                       type="button"
-                      disabled={detailLoading}
+                      disabled={detailLoading || acceptanceBusy}
                       aria-pressed={
                         selectedRevisionId === revision.revision_id
                       }
@@ -267,16 +278,23 @@ export default function StudyPlanHistory({
                 </ul>
               )}
 
+              <fieldset
+                className="tw-planning-fieldset"
+                disabled={acceptanceBusy}
+              >
               <StudySessionProgress
                 key={detail.revision_id}
                 revisionId={detail.revision_id}
                 planId={planId}
                 blocks={detail.blocks}
                 taskById={taskById}
-                onReportSaved={() =>
-                  setProgressVersion((value) => value + 1)
-                }
+                onReportSaved={() => {
+                  if (!acceptanceBusyRef.current) {
+                    setProgressVersion((value) => value + 1);
+                  }
+                }}
               />
+              </fieldset>
 
               <StudyPlanRecoveryPreview
                 key={`${detail.revision_id}:${progressVersion}`}
@@ -284,6 +302,9 @@ export default function StudyPlanHistory({
                 planId={planId}
                 revisionNumber={detail.revision_number}
                 taskById={taskById}
+                canAccept={canAccept}
+                onAcceptanceBusyChange={changeAcceptanceBusy}
+                onAccepted={onAccepted}
               />
             </div>
           )}
