@@ -1,10 +1,10 @@
 """Authenticated, read-only FA2 recovery-preview HTTP endpoint."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_student_id
@@ -25,8 +25,16 @@ from app.application.planning.recovery_orchestration import (
     ReadOnlyRecoveryOrchestrationService,
     RecoveryPreview,
 )
+from app.application.planning.recovery_token_issuance import (
+    RecoveryTokenIssuanceError,
+    issue_recovery_preview_token,
+)
 from app.application.planning.recovery_workflow import (
     RecoveryProposalStatus,
+)
+from app.security.recovery_token_config import (
+    RecoveryTokenConfigurationError,
+    load_recovery_token_codec,
 )
 from app.infrastructure.repositories.scheduling_inputs_repository import (
     SqlAlchemySchedulingInputsRepository,
@@ -37,9 +45,18 @@ from app.infrastructure.repositories.study_plan_revision_reader import (
 from app.infrastructure.repositories.study_session_report_repository import (
     SqlAlchemyStudySessionReportRepository,
 )
+from app.infrastructure.student_transaction_lock import (
+    lock_student_for_update,
+)
 
 
 MINUTE = timedelta(minutes=1)
+
+
+def recovery_server_now() -> datetime:
+    """Trusted UTC clock, sampled inside the preview transaction."""
+
+    return datetime.now(timezone.utc)
 
 router = APIRouter(
     prefix="/api/v1/planning/revisions",
@@ -198,35 +215,111 @@ def preview_historical_recovery(
     request: RecoveryPreviewRequest,
     student_id: Annotated[UUID, Depends(get_current_student_id)],
     session: Annotated[Session, Depends(get_db_session)],
+    response: Response,
 ) -> RecoveryPreviewResponse:
     """Calculate a recovery proposal; never persist or accept it.
 
     Student identity is authenticated, not supplied in the request.
-    The caller must independently verify freshness on future acceptance.
+    Recovery evidence is collected under the shared student lock.
+    Future acceptance must independently revalidate freshness.
     """
 
-    service = ReadOnlyRecoveryOrchestrationService(
-        SqlAlchemyStudyPlanRevisionReader(session),
-        SqlAlchemyStudySessionReportRepository(session),
-        SqlAlchemySchedulingInputsRepository(session),
-    )
+    with session.begin():
+        # Acquire the same student row lock used by all cooperating
+        # FA1 and FA2 writers before collecting recovery evidence.
+        if not lock_student_for_update(session, student_id):
+            raise HTTPException(
+                status_code=404,
+                detail="Study plan revision not found.",
+            )
 
-    # No repository save, flush, commit or plan replacement.
-    preview = service.preview_for_student(
-        student_id=student_id,
-        revision_id=revision_id,
-        proposal_id=uuid4(),
-        evaluated_at=request.evaluated_at,
-        max_block_minutes=request.max_block_minutes,
-    )
-
-    if preview is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Study plan revision not found.",
+        service = ReadOnlyRecoveryOrchestrationService(
+            SqlAlchemyStudyPlanRevisionReader(session),
+            SqlAlchemyStudySessionReportRepository(session),
+            SqlAlchemySchedulingInputsRepository(session),
         )
 
-    return _preview_response(
-        preview,
-        evaluated_at=request.evaluated_at,
-    )
+        # No academic-data writes, report writes or plan replacement.
+        # Transaction completion releases the shared student lock.
+        proposal_id = uuid4()
+
+        preview = service.preview_for_student(
+            student_id=student_id,
+            revision_id=revision_id,
+            proposal_id=proposal_id,
+            evaluated_at=request.evaluated_at,
+            max_block_minutes=request.max_block_minutes,
+        )
+
+        if preview is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Study plan revision not found.",
+            )
+
+        serialized = _preview_response(
+            preview,
+            evaluated_at=request.evaluated_at,
+        )
+
+        response.headers["Cache-Control"] = "no-store"
+
+        # Load operator configuration only after authentication,
+        # ownership checks, and successful preview computation.
+        try:
+            codec = load_recovery_token_codec()
+        except RecoveryTokenConfigurationError:
+            raise HTTPException(
+                status_code=503,
+                detail="Recovery token signing is unavailable.",
+                headers={"Cache-Control": "no-store"},
+            ) from None
+
+        if codec is None:
+            return serialized
+
+        # The signed evidence must match the exact server request
+        # and the proposal identity used during computation.
+        if preview.can_propose_blocks:
+            evidence = preview.evidence
+            proposal = preview.proposal
+
+            if (
+                evidence is None
+                or proposal is None
+                or evidence.evaluated_at != request.evaluated_at
+                or evidence.max_block_minutes != request.max_block_minutes
+                or proposal.proposal_id != proposal_id
+            ):
+                raise HTTPException(
+                    status_code=500,
+                    detail="Recovery proposal binding is inconsistent.",
+                    headers={"Cache-Control": "no-store"},
+                )
+
+        try:
+            token = issue_recovery_preview_token(
+                preview,
+                codec=codec,
+                student_id=student_id,
+                source_revision_id=revision_id,
+                now=recovery_server_now(),
+            )
+        except RecoveryTokenIssuanceError:
+            raise HTTPException(
+                status_code=500,
+                detail="Recovery proposal binding is inconsistent.",
+                headers={"Cache-Control": "no-store"},
+            ) from None
+
+        if token is None:
+            return serialized
+
+        # Revalidate the complete response instead of using
+        # model_copy(update=...), which bypasses model validation.
+        return RecoveryPreviewResponse.model_validate(
+            {
+                **serialized.model_dump(),
+                "proposal_token": token,
+            }
+        )

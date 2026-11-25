@@ -6,11 +6,13 @@ but replace the database session and recovery service.
 The development PostgreSQL database is never accessed.
 """
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import SessionTransactionOrigin
 
 from app.api.v1 import recovery_preview
 from app.application.planning.recovery_orchestration import (
@@ -79,6 +81,13 @@ def api(monkeypatch):
 
     application = create_app()
     session = MagicMock()
+    session.get_transaction.return_value = SimpleNamespace(
+        is_active=True,
+        origin=SessionTransactionOrigin.BEGIN,
+    )
+    session.is_active = True
+    session.in_nested_transaction.return_value = False
+    session.scalar.return_value = STUDENT
 
     def isolated_session():
         yield session
@@ -159,6 +168,12 @@ def test_registered_endpoint_returns_authenticated_review(api):
     session.add.assert_not_called()
     session.flush.assert_not_called()
     session.commit.assert_not_called()
+    session.begin.assert_called_once_with()
+    session.scalar.assert_called_once()
+    session.begin.return_value.__enter__.assert_called_once_with()
+    session.begin.return_value.__exit__.assert_called_once_with(
+        None, None, None
+    )
 
 
 def test_registered_endpoint_rejects_invalid_token(api):
@@ -281,5 +296,15 @@ def test_repeated_registered_previews_do_not_write(api):
     session.add_all.assert_not_called()
     session.flush.assert_not_called()
     session.commit.assert_not_called()
-    session.begin.assert_not_called()
+    assert session.begin.call_count == 2
+    assert session.scalar.call_count == 2
+
+    transaction = session.begin.return_value
+
+    assert transaction.__enter__.call_count == 2
+    assert transaction.__exit__.call_count == 2
+
+    for invocation in transaction.__exit__.call_args_list:
+        assert invocation.args == (None, None, None)
+        assert invocation.kwargs == {}
     session.execute.assert_not_called()

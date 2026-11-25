@@ -302,3 +302,84 @@ test("FA2: invalid JSON does not produce a misleading proposal", async () => {
     },
   );
 });
+
+
+// M9.6.2J.1: The read-only API client must remain compatible
+// with the additive authenticated proposal-token contract.
+
+const SYNTHETIC_PROPOSAL_REFERENCE =
+  "synthetic-recovery-reference-for-compatibility-tests-only";
+
+for (const scenario of [
+  {
+    name: "ready with token",
+    preview: READY_PREVIEW,
+    token: SYNTHETIC_PROPOSAL_REFERENCE,
+  },
+  {
+    name: "partial with token",
+    preview: {
+      ...READY_PREVIEW,
+      status: "partial",
+      unallocated_minutes: 35,
+    },
+    token: SYNTHETIC_PROPOSAL_REFERENCE,
+  },
+  {
+    name: "ready with null token",
+    preview: READY_PREVIEW,
+    token: null,
+  },
+  {
+    name: "review required with null token",
+    preview: REVIEW_PREVIEW,
+    token: null,
+  },
+]) {
+  test(
+    `FA2 token compatibility: ${scenario.name}`,
+    async () => {
+      const payload = {
+        ...scenario.preview,
+        proposal_token: scenario.token,
+      };
+
+      let calls = 0;
+
+      await withMockFetch(
+        async (url, options) => {
+          calls += 1;
+
+          assert.equal(url, API_PATH);
+          assert.equal(options.method, "POST");
+
+          const request = JSON.parse(options.body);
+
+          assert.deepEqual(request, REQUEST);
+          assert.equal(
+            Object.hasOwn(request, "proposal_token"),
+            false,
+          );
+
+          return okJson(payload);
+        },
+        async () => {
+          const result =
+            await previewHistoricalStudyPlanRecovery(
+              REVISION_ID,
+              REQUEST,
+            );
+
+          assert.deepEqual(result, payload);
+
+          assert.equal(
+            result.proposal_token,
+            scenario.token,
+          );
+        },
+      );
+
+      assert.equal(calls, 1);
+    },
+  );
+}

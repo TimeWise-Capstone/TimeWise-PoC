@@ -4,6 +4,14 @@
 
 > **M9 source/verification update (November 24, 2026):** FA2 historical revisions, persistent session reporting and read-only adaptive recovery previews are implemented on `feature/m9-fa2-adaptive-recovery`, based on `bde58f5` plus validated pending changes. This is source-to-model traceability evidence, not confirmation that the authoritative Visual Paradigm diagrams have already been updated or approved.
 
+> **M9.6.2 foundation update (November 25, 2026):**
+> Shared student transaction coordination, coherent evidence,
+> authenticated recovery proposals and read-only freshness
+> verification have completed scoped local technical validation.
+> See [foundation validation](FA2_RECOVERY_FOUNDATION_VALIDATION.md).
+> This records implementation evidence; formal VPository
+> reconciliation and FA-owner approval remain outstanding.
+
 **Project:** TimeWise | INFO 49635
 **Reviewed:** November 17, 2026 (FA3/FA4 source reconciliation)
 **Reference implementation:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`; historical M8 source at `7a45b86`
@@ -336,9 +344,11 @@ planning route is registered only with explicit local-demo settings.
 
 **Shared infrastructure (S22/S23):** `DatabaseEngineManager` provides lazy,
 application-scoped pooled engine ownership with per-request sessions and
-shutdown disposal. PostgreSQL row locking serializes overlapping plan
-generation for the same student; it does not lock all other academic input
-mutations or prove horizontal load capacity.
+shutdown disposal. The original S23 PostgreSQL row locking
+serialized overlapping generation for one student. M9.6.2
+extends this coordination to the cooperating FA1 and FA2
+evidence mutations and recovery previews. This is not a
+global database lock or proof of horizontal load capacity.
 
 ## 9. Deployment Model traceability
 
@@ -549,3 +559,58 @@ The existing four-layer modular-monolith architecture remains unchanged. The rec
 A confirmed report is a persistent operation. A recovery preview is a read-only calculation that protects historical and current planning data. Any future accepted recovery must be treated as an explicit, separately validated write operation.
 
 The FA2 collaboration and interaction model should distinguish historical evidence retrieval, progress recording, recovery calculation, proposal review and future acceptance. Formal model reconciliation, VPository publication and team approval remain outstanding.
+
+## M9.6.2 - Recovery foundation traceability (November 25, 2026)
+
+The following implementation responsibilities should be reconciled
+with the existing Software System Architecture and detailed
+Structural, Collaboration and Behavioural Overviews.
+
+| Logical layer / responsibility | Implementation reference |
+| --- | --- |
+| UI: read-only recovery presentation | `frontend/src/components/StudyPlanRecoveryPreview.jsx`, `frontend/src/services/planningApi.js` |
+| Application Logic: authenticated preview HTTP boundary | `backend/app/api/v1/recovery_preview.py`, `recovery_preview_schemas.py` |
+| Application Logic: authoritative evidence collection | `backend/app/application/planning/recovery_orchestration.py` |
+| Application Logic: canonical evidence fingerprint | `backend/app/application/planning/recovery_fingerprint.py` |
+| Application Logic: computed-proposal fingerprint | `backend/app/application/planning/recovery_proposal_fingerprint.py` |
+| Application Logic: authenticated token codec | `backend/app/application/planning/recovery_proposal_token.py` |
+| Application Logic: issuance and freshness verification | `backend/app/application/planning/recovery_token_issuance.py`, `recovery_proposal_freshness.py` |
+| Security/configuration support | `backend/app/security/recovery_token_config.py` |
+| Domain: recovery classification, effort, ranking and allocation | Existing recovery triage, effort, workflow and deterministic planning components |
+| Infrastructure: shared transaction coordination | `backend/app/infrastructure/student_transaction_lock.py` |
+| Infrastructure: current-plan and revision reads | `backend/app/infrastructure/repositories/study_plan_revision_reader.py` |
+
+### Shared transaction boundary
+
+The authenticated preview controller obtains the student row lock
+before collecting evidence. The same helper is used by persistent
+plan generation, three scheduling-input mutation endpoints,
+session-report submission, course saving and the three assessment
+mutation endpoints.
+
+The preview then collects the current saved-plan and revision
+identity, validated historical generation evidence, current
+academic inputs and confirmed session reports. It computes the
+proposal and optionally signs its fingerprints before releasing
+the transaction.
+
+The future acceptance collaboration must acquire the same lock,
+authenticate the proposal, reconstruct and verify its evidence,
+compose the accepted plan, persist progress and revision history,
+and store a durable receipt in one transaction.
+
+Only the foundation operations are implemented at this checkpoint.
+Accepted-plan composition and acceptance persistence are planned.
+
+### Modeling constraints
+
+- Retain the existing four logical architectural layers.
+- Model the fingerprinting and token responsibilities at the
+  application/security boundary, not as academic domain entities.
+- Show the shared student-lock transaction in the relevant
+  interaction models.
+- Distinguish implemented read-only preview/freshness operations
+  from the future acceptance write operation.
+- Preserve the formal Domain Model's conceptual responsibilities.
+- Reconcile the authoritative Visual Paradigm models separately;
+  this Markdown traceability update is not a VPository commit.

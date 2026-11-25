@@ -15,6 +15,7 @@ from app.infrastructure.models import assessment  # noqa: F401
 from app.infrastructure.models.academic_task import AcademicTaskRecord
 from app.infrastructure.models.course import CourseRecord
 from app.infrastructure.models.student import StudentRecord
+from app.infrastructure.models.study_plan import StudyPlanRecord
 from app.infrastructure.models.study_plan_revision import (
     StudyPlanRevisionBlockRecord,
     StudyPlanRevisionRecord,
@@ -378,3 +379,141 @@ def test_reader_does_not_modify_any_database_record(history):
 
         assert original.result_snapshot["revision_test_marker"] == 1
         assert original.plan.blocks[0].id == ids["original_block"]
+
+
+def test_current_plan_selection_is_student_scoped(history):
+    engine, ids = history
+
+    with Session(engine) as session:
+        reader = SqlAlchemyStudyPlanRevisionReader(session)
+
+        assert reader.get_current_plan_id_for_student(
+            ids["owner"]
+        ) == ids["plan"]
+
+        assert reader.get_current_plan_id_for_student(
+            ids["other"]
+        ) == ids["other_plan"]
+
+        assert reader.get_current_plan_id_for_student(
+            uuid4()
+        ) is None
+
+        assert not session.new
+        assert not session.dirty
+        assert not session.deleted
+
+
+def test_newer_saved_plan_supersedes_older_plan(history):
+    engine, ids = history
+
+    newer_plan_id = uuid4()
+
+    with Session(engine) as session:
+        original = session.get(
+            StudyPlanRecord, ids["plan"]
+        )
+
+        original.last_generated_at = at(8)
+
+        session.add(
+            StudyPlanRecord(
+                id=newer_plan_id,
+                student_id=ids["owner"],
+                last_generated_at=at(12),
+                result_snapshot=None,
+            )
+        )
+
+        session.commit()
+
+    with Session(engine) as session:
+        reader = SqlAlchemyStudyPlanRevisionReader(session)
+
+        assert reader.get_current_plan_id_for_student(
+            ids["owner"]
+        ) == newer_plan_id
+
+        # History of the older plan remains accessible.
+        latest_old = reader.get_latest_for_plan(
+            ids["owner"], ids["plan"]
+        )
+
+        assert latest_old.revision_id == ids["revision_2"]
+
+        assert reader.get_current_plan_id_for_student(
+            ids["other"]
+        ) == ids["other_plan"]
+
+
+def test_current_plan_selection_excludes_legacy_plans(history):
+    engine, ids = history
+
+    with Session(engine) as session:
+        session.add(
+            StudyPlanRecord(
+                id=uuid4(),
+                student_id=ids["owner"],
+                last_generated_at=None,
+                result_snapshot=None,
+            )
+        )
+
+        session.commit()
+
+    with Session(engine) as session:
+        reader = SqlAlchemyStudyPlanRevisionReader(session)
+
+        assert reader.get_current_plan_id_for_student(
+            ids["owner"]
+        ) == ids["plan"]
+
+        original = session.get(
+            StudyPlanRecord, ids["plan"]
+        )
+
+        original.last_generated_at = None
+        session.commit()
+
+    with Session(engine) as session:
+        reader = SqlAlchemyStudyPlanRevisionReader(session)
+
+        assert reader.get_current_plan_id_for_student(
+            ids["owner"]
+        ) is None
+
+
+def test_current_plan_selection_breaks_timestamp_ties_by_id(history):
+    engine, ids = history
+
+    alternative_id = uuid4()
+
+    with Session(engine) as session:
+        original = session.get(
+            StudyPlanRecord, ids["plan"]
+        )
+
+        original.last_generated_at = at(12)
+
+        session.add(
+            StudyPlanRecord(
+                id=alternative_id,
+                student_id=ids["owner"],
+                last_generated_at=at(12),
+                result_snapshot=None,
+            )
+        )
+
+        session.commit()
+
+    with Session(engine) as session:
+        reader = SqlAlchemyStudyPlanRevisionReader(session)
+
+        expected = min(
+            ids["plan"],
+            alternative_id,
+        )
+
+        assert reader.get_current_plan_id_for_student(
+            ids["owner"]
+        ) == expected

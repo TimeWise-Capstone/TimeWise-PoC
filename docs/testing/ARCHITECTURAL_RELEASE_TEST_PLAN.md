@@ -4,6 +4,15 @@
 
 > **M9 execution update (November 24, 2026):** The subsequent FA2 adaptive recovery-preview checkpoint passed standard backend, API-client, non-live browser, production-build and dedicated PostgreSQL recovery verification. See the M9 validation section below. The November 17 Architectural Release baseline remains historical; this update is not formal team or independent-user acceptance.
 
+> **M9.6.2 execution update (November 25, 2026):**
+> Standard backend: 1012 passed, 24 skipped. Nine separate
+> isolated PostgreSQL cases passed, including four actual
+> cross-endpoint concurrency cases. Frontend API client:
+> 26 passed; non-live Chromium: 75 passed; build: passed.
+> See [foundation validation](../architecture/FA2_RECOVERY_FOUNDATION_VALIDATION.md).
+> These are scoped local technical results, not formal product
+> acceptance.
+
 **Checkpoint:** November 17, 2026
 **Reference:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`
 **Coordinator:** To be confirmed by the team; FA owners provide case-specific evidence.
@@ -129,3 +138,53 @@ The responsive tests verified the existing Study Plan form at 375px, 768px and 1
 - Manual overrides, accepted-plan persistence, automatic recovery policies, independent-user testing and complete live cross-FA acceptance remain outstanding.
 
 Relevant tests: `backend/tests/infrastructure/test_fa2_recovery_preview_pg.py`, `frontend/src/services/planningApi.recovery.test.mjs`, `frontend/e2e/study-plan-recovery-preview.spec.js` and `frontend/e2e/study-plan-responsive.spec.js`.
+
+## M9.6.2 - Foundation execution evidence
+
+| Checkpoint | Actual result | Evidence scope |
+| --- | --- | --- |
+| J.1-R1 | 1012 backend passes, 19 skips | Standard suite, before additional PostgreSQL variants |
+| J.1-R1 | 26 API-client passes | Existing API contracts and four token-compatibility cases |
+| J.1-R1 | Production build passed | React/Vite compilation |
+| J.1-R1 | 75 non-live Chromium passes | Browser regression, including four token-compatibility cases |
+| J.2A | 5 PostgreSQL passes | Signed/unsigned recovery and independent student locking |
+| J.2B | 9 PostgreSQL passes in 9.20 seconds | Previous five cases plus four cross-endpoint cases |
+| J.2B | 1012 passes, 24 skips, one warning in 19.00 seconds | Final standard backend regression |
+
+Consolidated passing cases: **1122**.
+
+This total counts 1012 standard backend cases, nine separately
+executed PostgreSQL cases, 26 API-client cases and 75 non-live
+Chromium cases. Earlier subsets and focused reruns are not counted
+again. Fifteen other opt-in PostgreSQL cases and two live browser
+cases remain excluded.
+
+### Verified concurrency scenarios
+
+| Evidence ID | Scenario | Result |
+| --- | --- | --- |
+| FA2-FND-01 | Report submission before recovery preview | PASS: waiting preview observes committed progress |
+| FA2-FND-02 | Recovery preview before task update | PASS: pre-update proposal becomes stale after commit |
+| FA2-FND-03 | Task update before recovery preview | PASS: updated evidence is bound and reconstructed |
+| FA2-FND-04 | Regeneration before historical preview | PASS: superseded revision cannot issue a token |
+| FA2-FND-05 | Commit and rollback lock release | PASS: waiting transaction acquires lock |
+| FA2-FND-06 | Different student transactions | PASS: distinct student rows can be locked simultaneously |
+
+The cross-endpoint tests observe actual PostgreSQL blocking
+through `pg_blocking_pids()` while executing the real FastAPI
+endpoints, repositories and production locking helper.
+
+### Remaining acceptance verification
+
+- Confirmation lead-time and scheduling-start policy.
+- Accepted-plan composition preserving protected sessions.
+- Exactly-once progress application and repeated recovery cycles.
+- Historical report lineage and retained-session aliases.
+- Atomic plan/revision/progress/receipt persistence and rollback.
+- Acceptance retry, expiry and concurrency behavior.
+- Explicit React confirmation and cancellation.
+- Complete live recovery acceptance and cross-FA student journey.
+- Independent-user validation, formal FA-owner review and deployment.
+
+These cases remain pending. The foundation tests do not establish
+that recovery acceptance has already been implemented.

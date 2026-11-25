@@ -435,17 +435,53 @@ operating systems have been verified.
 
 For the versioned per-FA evidence and test matrix see [Source Status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) and [Test Plan](docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md).
 
+### November 25, 2026 - M9.6.2 recovery foundation
+
+The recovery foundation has completed its planned local technical
+validation on `feature/m9-fa2-adaptive-recovery`, based on
+`3f535d1` plus the verified pending foundation changes.
+
+- FA1 and FA2 evidence mutations and recovery previews cooperate
+  through a shared student-scoped transaction lock.
+- Recovery previews can issue an optional authenticated,
+  five-minute proposal reference when signing is configured and
+  the proposal is eligible.
+- Canonical evidence and computed-proposal fingerprints support
+  read-only reconstruction and stale-evidence rejection.
+- PostgreSQL tests observed actual blocking between competing
+  session-report, task-update, generation and preview endpoints.
+- The existing React interface remains read-only. Recovery
+  acceptance and automatic plan replacement are not enabled.
+
+Verified local regression evidence:
+
+| Test group | Passing cases |
+| --- | ---: |
+| Standard backend | 1012 |
+| Isolated PostgreSQL | 9 |
+| Frontend API client | 26 |
+| Non-live Chromium | 75 |
+| Consolidated | 1122 |
+
+The production frontend build also passed. The standard backend
+suite skipped 24 opt-in cases, of which nine were separately
+executed successfully. Fifteen other opt-in cases and two live
+browser tests remain outside this passing total.
+
+See the [M9.6.2 foundation validation record](docs/architecture/FA2_RECOVERY_FOUNDATION_VALIDATION.md)
+for scope, security contracts, test environments and remaining work.
+
 ## 10. Current Limitations
 
 The following remain **unimplemented or incompletely verified** at this checkpoint:
 
 - FA1: full PDF upload, extraction and review-before-confirmation; manual assessment CRUD and confirmation are implemented, with edit persistence locally verified.
 - FA1: actual PDF parsing/extraction with a review-before-use path.
-- FA2: read-only missed-session recovery previews are implemented. Explicit proposal acceptance/persistence, transaction-safe freshness checks, manual study-block adjustment and autonomous recovery policies remain outstanding. Ordinary saved-plan regeneration remains a distinct operation.
+- FA2: historical session reporting, read-only recovery previews, authenticated proposal issuance and read-only freshness verification are implemented. Transaction-bound acceptance, confirmation lead-time policy, accepted-plan composition, progress lineage, durable receipts, manual study-block adjustment and autonomous recovery policies remain outstanding. Ordinary saved-plan regeneration remains a distinct operation.
 - FA3: persisted completion/adherence histories and real reminders. The current seven-day heatmap is computed from **scheduled blocks**, not a claim of completed study time.
 - FA4: semantic embeddings and learned ranking from stored feedback remain unimplemented. Local PostgreSQL schema/catalog and feedback retrieval were verified, but full end-to-end and independent-user acceptance remain outstanding.
 - Shared: production frontend login (Authorization Code + PKCE), real IdP connection, trusted account provisioning, cloud operations and public deployment.
-- Verification: November 24 M9 validation recorded 753 standard backend passes, one separate real PostgreSQL recovery integration pass, 22 frontend API-client passes, 71 non-live Playwright passes and a successful production build. The historical November 17 result of 43 Playwright passes is retained in the S25 evidence record. Independent-user acceptance and a complete live cross-FA student journey remain outstanding.
+- Historical verification: November 24 M9 validation recorded 753 standard backend passes, one separate real PostgreSQL recovery integration pass, 22 frontend API-client passes, 71 non-live Playwright passes and a successful production build. The historical November 17 result of 43 Playwright passes is retained in the S25 evidence record. Independent-user acceptance and a complete live cross-FA student journey remain outstanding.
 
 This is a partial but substantive integrated PoC. Use the [dated source status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) rather than older handoff checklists when preparing report claims.
 

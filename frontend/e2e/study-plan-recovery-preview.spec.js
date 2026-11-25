@@ -268,6 +268,10 @@ async function mockApi(page, options = {}) {
 
       const response = makePreview(revisionId, status);
 
+      if (Object.hasOwn(options, "proposalToken")) {
+        response.proposal_token = options.proposalToken;
+      }
+
       if (options.invalidResponse) {
         response.source_plan_id =
           "99999999-9999-4999-8999-999999999999";
@@ -866,3 +870,128 @@ test(
     assertOnlyExpectedMutations(requests);
   },
 );
+
+
+// M9.6.2J.1: Signed proposal references are not acceptance
+// controls and must not change the existing read-only UI.
+
+const SYNTHETIC_PROPOSAL_REFERENCE =
+  "synthetic-recovery-reference-for-compatibility-tests-only";
+
+for (const scenario of [
+  {
+    name: "ready with token",
+    status: "ready",
+    token: SYNTHETIC_PROPOSAL_REFERENCE,
+    heading: "Recovery proposal ready",
+    proposedMinutes: "35 min",
+  },
+  {
+    name: "partial with token",
+    status: "partial",
+    token: SYNTHETIC_PROPOSAL_REFERENCE,
+    heading: "Partial recovery proposal",
+    proposedMinutes: "20 min",
+  },
+  {
+    name: "ready with null token",
+    status: "ready",
+    token: null,
+    heading: "Recovery proposal ready",
+    proposedMinutes: "35 min",
+  },
+  {
+    name: "review required with null token",
+    status: "needs_review",
+    token: null,
+    heading: "Student review required",
+    proposedMinutes: null,
+  },
+]) {
+  test(
+    `optional proposal token compatibility: ${scenario.name}`,
+    async ({ page }) => {
+      const {
+        recovery,
+        requests,
+        previewRequests,
+        reportWrites,
+      } = await openRecovery(page, {
+        status: scenario.status,
+        proposalToken: scenario.token,
+      });
+
+      expect(previewRequests).toHaveLength(0);
+
+      await recovery.getByRole("button", {
+        name: "Generate recovery preview",
+      }).click();
+
+      await expect(
+        recovery.getByRole("heading", {
+          name: scenario.heading,
+        }),
+      ).toBeVisible();
+
+      const proposed = recovery.getByRole("list", {
+        name: "New proposed study sessions",
+      });
+
+      if (scenario.proposedMinutes === null) {
+        await expect(proposed).toHaveCount(0);
+      } else {
+        await expect(proposed).toContainText(
+          scenario.proposedMinutes,
+        );
+      }
+
+      if (scenario.status === "partial") {
+        await expect(recovery).toContainText(
+          "15 minutes of study work unscheduled",
+        );
+      }
+
+      await expect(
+        page.locator("body"),
+      ).not.toContainText(
+        SYNTHETIC_PROPOSAL_REFERENCE,
+      );
+
+      await expect(
+        recovery.getByRole("button", {
+          name: /apply recovery|accept recovery/i,
+        }),
+      ).toHaveCount(0);
+
+      expect(previewRequests).toHaveLength(1);
+
+      expect(previewRequests[0].payload).toEqual({
+        evaluated_at:
+          previewRequests[0].payload.evaluated_at,
+        max_block_minutes: 60,
+      });
+
+      expect(
+        Object.hasOwn(
+          previewRequests[0].payload,
+          "proposal_token",
+        ),
+      ).toBe(false);
+
+      expect(reportWrites).toHaveLength(0);
+
+      expect(
+        requests.filter(
+          (request) => request.method !== "GET",
+        ),
+      ).toEqual([
+        {
+          path: previewPath(),
+          method: "POST",
+        },
+      ]);
+
+      assertOnlyExpectedMutations(requests);
+    },
+  );
+}

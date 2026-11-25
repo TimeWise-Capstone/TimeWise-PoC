@@ -22,6 +22,9 @@ from app.infrastructure.models.study_plan_revision import (
 from app.infrastructure.repositories.study_session_report_repository import (
     SqlAlchemyStudySessionReportRepository,
 )
+from app.infrastructure.student_transaction_lock import (
+    lock_student_for_update,
+)
 
 
 router = APIRouter(
@@ -61,9 +64,18 @@ def submit_session_report(
 ) -> StudySessionReportResponse:
     """Record progress once, using immutable historical block duration."""
 
-    repository = SqlAlchemyStudySessionReportRepository(session)
-
     with session.begin():
+        # Acquire the student lock before any narrower historical
+        # block lock or report access. This matches plan generation
+        # and other scheduling-evidence mutation transactions.
+        if not lock_student_for_update(session, student_id):
+            raise HTTPException(
+                status_code=404,
+                detail="Historical study block not found.",
+            )
+
+        repository = SqlAlchemyStudySessionReportRepository(session)
+
         try:
             report = repository.save_for_student(
                 student_id,

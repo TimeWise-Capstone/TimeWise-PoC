@@ -10,6 +10,7 @@ from uuid import UUID
 
 from app.application.planning.recovery_evidence import (
     RecoveryEvidenceError,
+    RecoveryGenerationEvidence,
     parse_recovery_generation_snapshot,
 )
 from app.application.planning.recovery_workflow import (
@@ -35,6 +36,12 @@ class HistoricalRevision(Protocol):
 
 
 class HistoricalRevisionReader(Protocol):
+    def get_current_plan_id_for_student(
+        self,
+        student_id: UUID,
+    ) -> UUID | None:
+        ...
+
     def get_for_student(
         self,
         student_id: UUID,
@@ -68,6 +75,27 @@ class SchedulingInputsReader(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class CollectedRecoveryEvidence:
+    """Validated inputs used for one recovery workflow execution.
+
+    This is an internal, non-persisted evidence projection.
+    The caller must collect it within the shared student transaction.
+    It is not an acceptance token or a freshness guarantee.
+    """
+
+    student_id: UUID
+    current_plan_id: UUID
+    source_revision_id: UUID
+    source_revision_number: int
+    source_plan: StudyPlan
+    generation: RecoveryGenerationEvidence
+    current_inputs: SchedulingSnapshot
+    reports: tuple[StudySessionReport, ...]
+    evaluated_at: datetime
+    max_block_minutes: int
+
+
+@dataclass(frozen=True, slots=True)
 class RecoveryPreview:
     """Result of assembling evidence without persisting a new plan."""
 
@@ -77,6 +105,7 @@ class RecoveryPreview:
     status: RecoveryProposalStatus
     proposal: RecoveryProposal | None = None
     review_reasons: tuple[str, ...] = ()
+    evidence: CollectedRecoveryEvidence | None = None
 
     @property
     def can_propose_blocks(self) -> bool:
@@ -230,6 +259,24 @@ class ReadOnlyRecoveryOrchestrationService:
                 "source_plan_revision_is_outdated",
             )
 
+        # Latest within one plan is not necessarily the student's
+        # current applicable plan across all saved plans.
+        current_plan_id = self._revisions.get_current_plan_id_for_student(
+            student_id,
+        )
+
+        if current_plan_id is None:
+            return self._needs_review(
+                historical,
+                "current_saved_plan_unavailable",
+            )
+
+        if current_plan_id != historical.plan.id:
+            return self._needs_review(
+                historical,
+                "source_plan_is_not_current",
+            )
+
         # Original allocations must come from THIS revision's snapshot.
         try:
             evidence = parse_recovery_generation_snapshot(
@@ -285,17 +332,36 @@ class ReadOnlyRecoveryOrchestrationService:
                 "session_reports_incompatible_with_revision",
             )
 
-        proposal = generate_recovery_proposal(
+        collected = CollectedRecoveryEvidence(
             student_id=student_id,
+            current_plan_id=current_plan_id,
+            source_revision_id=historical.revision_id,
+            source_revision_number=historical.revision_number,
             source_plan=historical.plan,
-            proposal_id=proposal_id,
-            tasks=current.tasks,
-            reports=reports,
-            generation_allocations=evidence.allocations,
-            availability=current.availability,
-            commitments=current.commitments,
+            generation=evidence,
+            current_inputs=SchedulingSnapshot(
+                tasks=tuple(current.tasks),
+                availability=tuple(current.availability),
+                commitments=tuple(current.commitments),
+            ),
+            reports=tuple(reports),
             evaluated_at=evaluated_at,
             max_block_minutes=max_block_minutes,
+        )
+
+        # Generate from the exact collected evidence that future
+        # freshness verification will fingerprint and reconstruct.
+        proposal = generate_recovery_proposal(
+            student_id=collected.student_id,
+            source_plan=collected.source_plan,
+            proposal_id=proposal_id,
+            tasks=collected.current_inputs.tasks,
+            reports=collected.reports,
+            generation_allocations=collected.generation.allocations,
+            availability=collected.current_inputs.availability,
+            commitments=collected.current_inputs.commitments,
+            evaluated_at=collected.evaluated_at,
+            max_block_minutes=collected.max_block_minutes,
         )
 
         return RecoveryPreview(
@@ -305,4 +371,5 @@ class ReadOnlyRecoveryOrchestrationService:
             status=proposal.status,
             proposal=proposal,
             review_reasons=proposal.review_reasons,
+            evidence=collected,
         )

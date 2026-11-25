@@ -11,6 +11,14 @@
 
 **M9 source and validation update (November 24, 2026):** The FA2 endpoint inventory now includes six additional historical-revision, session-reporting and recovery-preview operations on `feature/m9-fa2-adaptive-recovery`, based on `bde58f5` plus validated pending changes. Current M9 evidence is 753 standard backend passes, one separate real PostgreSQL recovery integration pass, 22 frontend API-client passes, 71 non-live Playwright passes and a successful production build. The November 17 baseline and verification above remain historical evidence, not current branch status.
 
+**M9.6.2 foundation update (November 25, 2026):**
+The recovery-preview response now supports an optional
+authenticated proposal token. The route inventory remains
+26 application operations; no acceptance route has been added.
+Shared student locking and read-only freshness verification
+have passed scoped PostgreSQL integration and concurrency
+tests. See [foundation validation](FA2_RECOVERY_FOUNDATION_VALIDATION.md).
+
 **Repository location:** `docs/architecture/API_CONTRACT_MATRIX.md`
 **Related Jira:** [TIM-225](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-225) · [TIM-226](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-226) · [TIM-38](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-38)
 
@@ -187,7 +195,7 @@ Content-Type: application/json
 
 **Recovery request:** `RecoveryPreviewRequest` accepts a timezone-aware ISO evaluation timestamp (`evaluated_at`) and an optional positive integer `max_block_minutes` (default 60). The authenticated student and revision URL determine the request scope. Student identity and proposal identity are not client-controlled request fields.
 
-**Recovery response:** `RecoveryPreviewResponse` carries source revision/plan identity, revision number, evaluation timestamp, status, proposal eligibility, proposal identifier, review reasons, protected/proposed blocks, task balances, priority explanations, allocations and unallocated minutes as applicable.
+**Recovery response:** `RecoveryPreviewResponse` carries source revision/plan identity, revision number, evaluation timestamp, status, proposal eligibility, proposal identifier, review reasons, protected/proposed blocks, task balances, priority explanations, allocations and unallocated minutes as applicable. The M9.6.2 response also includes an optional nullable `proposal_token` field.
 
 | Recovery status | Meaning |
 | --- | --- |
@@ -201,7 +209,46 @@ Content-Type: application/json
 
 **Mutation boundary:** Session reporting is a deliberate persistent write. Recovery preview is a calculation only: no plan replacement, report creation, task update, proposal persistence or acceptance occurs. Saving progress invalidates the prior client-side preview.
 
-**Future acceptance requirements:** A later write workflow must independently validate proposal identity, source revision freshness, current reports and academic inputs, ownership, transaction/concurrency safety and explicit student confirmation. The present preview is not a persisted acceptance token or an atomic acceptance transaction.
+**Authenticated proposal reference (M9.6.2):**
+
+- `proposal_token` is a nullable, server-generated string with a
+  maximum length of 4096 characters.
+- The reference uses the versioned HMAC-SHA256 token codec and
+  binds student, plan, source revision, proposal identity,
+  evaluation settings, status and both canonical fingerprints.
+- The provisional validity period is 300 seconds.
+- Token issuance uses trusted server UTC time sampled within
+  the shared student-lock transaction.
+- With signing configuration absent, ordinary previews remain
+  available and return a null token.
+- Review-required results never receive a token. Future evaluation
+  timestamps and proposed blocks that have reached their start
+  time also prevent token issuance.
+- `can_propose_blocks` describes calculation eligibility, not
+  permission to accept or persist the proposal.
+- Successful preview responses use `Cache-Control: no-store`.
+- Malformed explicit signing configuration returns HTTP 503.
+  Detected inconsistent issuance bindings return HTTP 500 with
+  a generic error rather than exposing signing details.
+- The token is authenticated, not encrypted. It must not be
+  displayed to students or copied into diagnostic logs.
+- The request schema remains unchanged. Clients cannot supply
+  the proposal token or authoritative proposal identity when
+  requesting a preview.
+
+**Future acceptance requirements:** The read-only
+`reconstruct_verified_recovery_proposal` service now verifies
+token identity and expiry, reloads authoritative evidence,
+reconstructs the original proposal, compares both fingerprints
+and rechecks time-sensitive boundaries. Its caller must hold
+the shared student transaction lock throughout verification
+and any eventual writes.
+
+Explicit confirmation, accepted-plan composition, progress
+lineage, atomic persistence, durable receipts, replay handling
+and final pre-write temporal checks remain future acceptance
+responsibilities. No acceptance HTTP endpoint exists in this
+checkpoint.
 
 **Validation:** The recovery integration test executed against disposable PostgreSQL at Alembic revision `d9e63f2a718b`. It verified reporting persistence, idempotency/conflict handling, ownership isolation, protected capacity, proposed recovery effort and non-mutation of saved plans/tasks/revisions. Frontend API-client and mocked browser tests verified request paths, response states, error handling and preview invalidation.
 ### 3.4 FA4 — Learning-resource recommendations and feedback
@@ -267,7 +314,7 @@ When running the intended local backend configuration:
 - Swagger UI: `http://localhost:8000/docs`
 - OpenAPI JSON: `http://localhost:8000/openapi.json`
 
-Compare the actual `paths`, schemas and response codes with this document. The generated OpenAPI routes (e.g. `/docs`) are framework features, not counted among the 20 application routes above. Check differences before approving this file.
+Compare the actual `paths`, schemas and response codes with this document. The generated OpenAPI routes (e.g. `/docs`) are framework features, not counted among the 26 application routes above. Check differences before approving this file.
 
 ---
 
@@ -387,7 +434,7 @@ These commands are **instructions**, not claimed execution results.
 At the reviewed snapshot, the application has source-visible live-data wiring for FA2 planning, FA3 client-side dashboard derivation, and FA4 recommendation/feedback requests. Nevertheless, the project remains an **integrated development PoC**, not a verified public production deployment. Outstanding items include:
 
 - Full FA1 document-upload/PDF-extraction remains deferred. Assessment CRUD and confirmation→FA2 task are now source-connected, but the edit fix is locally verified; formal FA-owner acceptance and full document intake remain pending. The `type` field from the earlier prototype is not included in this backend contract.
-- FA2 F-05 recovery acceptance/persistence, manual study-block movement, transaction-safe freshness validation and autonomous adjustment policies. Historical revision access, reporting and read-only recovery proposals are implemented.
+- FA2 F-05 recovery acceptance/persistence, manual study-block movement, progress lineage, durable receipts and autonomous adjustment policies. Historical revision access, reporting, read-only recovery proposals, authenticated issuance and read-only freshness verification are implemented. The future acceptance transaction must retain the shared lock through all writes.
 - Any FA3 adherence/streak/history metrics that require stored completion events or notification delivery (not supported merely by saved-plan blocks).
 - FA4 embedding/semantic-ranking strategy and future feedback-driven learning; current ranking is explicitly keyword-based.
 - Production browser sign-in, trusted account provisioning, cloud networking/secrets/backups, AWS deployment and independent-user usability acceptance.

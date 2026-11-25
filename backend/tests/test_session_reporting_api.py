@@ -4,6 +4,7 @@ Uses only a disposable in-memory SQLite database. The real development
 database is never accessed. PostgreSQL locking was tested separately.
 """
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
@@ -11,6 +12,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, func, select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -606,3 +608,196 @@ def test_reporting_missed_session_does_not_regenerate_plan(api):
 
     assert planning_state(engine) == before
     assert report_count(engine) == 1
+
+
+@contextmanager
+def capture_reporting_selects(engine):
+    """Capture real SELECT execution and compile PostgreSQL SQL."""
+
+    queries = []
+
+    def capture(
+        connection,
+        cursor,
+        statement,
+        parameters,
+        context,
+        executemany,
+    ):
+        compiled = context.compiled
+
+        if compiled is None:
+            return
+
+        expression = compiled.statement
+
+        if not getattr(expression, "is_select", False):
+            return
+
+        pg_statement = expression.compile(
+            dialect=postgresql.dialect()
+        )
+
+        sql = " ".join(str(pg_statement).split())
+
+        # Use parameters for this execution, not potentially cached
+        # parameter values from an earlier compiled SQL statement.
+        executed_params = tuple(
+            context.compiled_parameters[0].values()
+        )
+
+        queries.append((sql, executed_params))
+
+    event.listen(
+        engine,
+        "before_cursor_execute",
+        capture,
+    )
+
+    try:
+        yield queries
+
+    finally:
+        event.remove(
+            engine,
+            "before_cursor_execute",
+            capture,
+        )
+
+
+def test_report_submission_locks_student_before_historical_block(api):
+    client, ids, engine = api
+
+    before = planning_state(engine)
+
+    with capture_reporting_selects(engine) as queries:
+        response = client.put(
+            report_url(ids),
+            headers=HEADERS,
+            json=payload("partially_completed", 25),
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["completed_minutes"] == 25
+
+    assert len(queries) >= 2
+
+    student_sql, student_params = queries[0]
+    block_sql, block_params = queries[1]
+
+    assert student_sql.startswith("SELECT students.id")
+    assert "FROM students" in student_sql
+    assert "WHERE students.id =" in student_sql
+    assert student_sql.endswith("FOR UPDATE")
+    assert student_params == (ids["owner"],)
+
+    assert "FROM study_plan_revision_blocks" in block_sql
+
+    assert block_sql.endswith(
+        "FOR UPDATE OF study_plan_revision_blocks"
+    )
+
+    assert {
+        ids["owner"],
+        ids["revision_1"],
+        ids["shared_block"],
+    }.issubset(set(block_params))
+
+    lock_queries = [
+        sql
+        for sql, _ in queries
+        if "FOR UPDATE" in sql
+    ]
+
+    assert lock_queries == [
+        student_sql,
+        block_sql,
+    ]
+
+    assert report_count(engine) == 1
+    assert planning_state(engine) == before
+
+
+def test_missing_student_rejected_before_historical_report_access(
+    api, monkeypatch
+):
+    client, ids, engine = api
+
+    missing_student = uuid4()
+
+    monkeypatch.setenv(
+        "TIMEWISE_DEMO_STUDENT_ID",
+        str(missing_student),
+    )
+
+    before = planning_state(engine)
+
+    with capture_reporting_selects(engine) as queries:
+        response = client.put(
+            report_url(ids),
+            headers=HEADERS,
+            json=payload(),
+        )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"] == (
+        "Historical study block not found."
+    )
+
+    # No historical block or report query should execute
+    # after the authenticated student fails the lock check.
+    assert len(queries) == 1
+
+    sql, parameters = queries[0]
+
+    assert sql.startswith("SELECT students.id")
+    assert sql.endswith("FOR UPDATE")
+    assert parameters == (missing_student,)
+
+    assert report_count(engine) == 0
+    assert planning_state(engine) == before
+
+
+def test_report_reads_do_not_acquire_write_locks(api):
+    client, ids, engine = api
+
+    submitted = client.put(
+        report_url(ids),
+        headers=HEADERS,
+        json=payload("partially_completed", 25),
+    )
+
+    assert submitted.status_code == 200, submitted.text
+
+    before = planning_state(engine)
+
+    with capture_reporting_selects(engine) as queries:
+        single = client.get(
+            report_url(ids),
+            headers=HEADERS,
+        )
+
+        listing = client.get(
+            list_url(ids),
+            headers=HEADERS,
+        )
+
+    assert single.status_code == 200, single.text
+    assert listing.status_code == 200, listing.text
+
+    assert single.json() == submitted.json()
+
+    assert listing.json()["reports"] == [
+        submitted.json()
+    ]
+
+    assert queries
+
+    assert all(
+        "FOR UPDATE" not in sql
+        for sql, _ in queries
+    )
+
+    assert report_count(engine) == 1
+    assert planning_state(engine) == before

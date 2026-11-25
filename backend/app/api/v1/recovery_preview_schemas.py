@@ -16,6 +16,9 @@ from app.api.v1.planning_schemas import (
     StudyBlockResponse,
     TaskAllocationResponse,
 )
+from app.application.planning.recovery_proposal_token import (
+    MAX_TOKEN_LENGTH,
+)
 from app.application.planning.recovery_workflow import (
     RecoveryProposalStatus,
 )
@@ -120,6 +123,16 @@ class RecoveryPreviewResponse(ApiSchema):
     can_propose_blocks: bool
 
     proposal_id: UUID | None = None
+
+    # A signed reference, not authorization to persist a plan.
+    # None preserves ordinary read-only preview behaviour.
+    proposal_token: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_TOKEN_LENGTH,
+        strict=True,
+        repr=False,
+    )
     review_reasons: tuple[str, ...] = ()
 
     protected_blocks: tuple[StudyBlockResponse, ...] = ()
@@ -155,6 +168,11 @@ class RecoveryPreviewResponse(ApiSchema):
         """Never expose an actionable schedule for needs_review."""
 
         if self.status is RecoveryProposalStatus.NEEDS_REVIEW:
+            if self.proposal_token is not None:
+                raise ValueError(
+                    "Review-required previews cannot contain a token."
+                )
+
             if not self.review_reasons:
                 raise ValueError(
                     "Review-required previews need a review reason."

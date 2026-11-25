@@ -179,3 +179,26 @@ class SqlAlchemyStudyPlanRevisionReader:
             return None
 
         return self.get_for_student(student_id, revision_id)
+
+    def get_current_plan_id_for_student(
+        self,
+        student_id: UUID,
+    ) -> UUID | None:
+        """Resolve the same current plan as saved-plan retrieval.
+
+        Use the caller's consistency boundary. Legacy plans without
+        generation timestamps are not eligible for current selection.
+        """
+
+        return self._session.scalar(
+            select(StudyPlanRecord.id)
+            .where(
+                StudyPlanRecord.student_id == student_id,
+                StudyPlanRecord.last_generated_at.is_not(None),
+            )
+            .order_by(
+                StudyPlanRecord.last_generated_at.desc(),
+                StudyPlanRecord.id.asc(),
+            )
+            .limit(1)
+        )

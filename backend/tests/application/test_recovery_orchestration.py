@@ -1,6 +1,6 @@
 """Test read-only FA2 recovery orchestration and evidence boundaries."""
 
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -36,7 +36,16 @@ class FakeRevisionReader:
     def __init__(self, revision):
         self.revision = revision
         self.latest = revision
+        self.current_plan_id = revision.plan.id
         self.calls = []
+
+    def get_current_plan_id_for_student(self, student_id):
+        self.calls.append(("current_plan", student_id))
+
+        if student_id != self.revision.plan.student_id:
+            return None
+
+        return self.current_plan_id
 
     def get_for_student(self, student_id, revision_id):
         self.calls.append(("get", student_id, revision_id))
@@ -510,8 +519,152 @@ def test_recovery_uses_no_repository_write_operations():
     assert result.proposal is not None
 
     assert all(
-        call[0] in ("get", "latest")
+        call[0] in ("get", "latest", "current_plan")
         for call in revisions.calls
     )
     assert len(reports.calls) == 1
     assert len(inputs.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "current_plan_exists,expected_reason",
+    [
+        (True, "source_plan_is_not_current"),
+        (False, "current_saved_plan_unavailable"),
+    ],
+)
+def test_ineligible_current_plan_requires_review_before_evidence(
+    current_plan_exists, expected_reason
+):
+    service, ids, revisions, reports, inputs = scenario()
+
+    revisions.current_plan_id = (
+        uuid4() if current_plan_exists else None
+    )
+
+    result = preview(service, ids)
+
+    assert result.status is RecoveryProposalStatus.NEEDS_REVIEW
+    assert result.proposal is None
+    assert result.evidence is None
+    assert result.can_propose_blocks is False
+    assert result.review_reasons == (expected_reason,)
+
+    assert revisions.calls == [
+        ("get", ids.student_id, ids.revision_id),
+        ("latest", ids.student_id, ids.plan_id),
+        ("current_plan", ids.student_id),
+    ]
+
+    assert reports.calls == []
+    assert inputs.calls == []
+
+
+def test_preview_retains_exact_collected_recovery_evidence():
+    service, ids, revisions, reports, inputs = scenario()
+
+    result = preview(service, ids, max_block_minutes=45)
+
+    assert result.status is RecoveryProposalStatus.READY
+
+    evidence = result.evidence
+
+    assert evidence is not None
+    assert evidence.student_id == ids.student_id
+    assert evidence.current_plan_id == ids.plan_id
+    assert evidence.source_revision_id == ids.revision_id
+    assert evidence.source_revision_number == 2
+    assert evidence.source_plan == revisions.revision.plan
+
+    assert evidence.generation.evaluated_at == at(24, 8)
+    assert evidence.generation.allocations[0].allocated_minutes == 60
+    assert evidence.generation.allocations[0].unallocated_minutes == 60
+
+    assert evidence.current_inputs.tasks == inputs.snapshot.tasks
+    assert evidence.current_inputs.availability == inputs.snapshot.availability
+    assert evidence.current_inputs.commitments == inputs.snapshot.commitments
+    assert evidence.reports == reports.reports
+
+    assert evidence.evaluated_at == at(24, 12)
+    assert evidence.max_block_minutes == 45
+
+    assert result.proposal.evaluated_at == evidence.evaluated_at
+
+    assert all(
+        block.duration <= timedelta(minutes=45)
+        for block in result.proposal.proposed_blocks
+    )
+
+    assert inputs.calls == [ids.student_id]
+    assert reports.calls == [(ids.student_id, ids.revision_id)]
+
+    assert revisions.calls == [
+        ("get", ids.student_id, ids.revision_id),
+        ("latest", ids.student_id, ids.plan_id),
+        ("current_plan", ids.student_id),
+    ]
+
+
+def test_collected_evidence_is_immutable_and_detached():
+    service, ids, revisions, reports, inputs = scenario()
+
+    result = preview(service, ids)
+    evidence = result.evidence
+
+    assert evidence is not None
+
+    original_task = evidence.current_inputs.tasks[0]
+    original_report = evidence.reports[0]
+
+    with pytest.raises(FrozenInstanceError):
+        evidence.max_block_minutes = 30
+
+    with pytest.raises(FrozenInstanceError):
+        evidence.current_inputs.tasks = ()
+
+    revisions.revision.result_snapshot["allocations"][0][
+        "allocated_minutes"
+    ] = 1
+
+    inputs.snapshot.tasks = (
+        replace(original_task, remaining_effort_minutes=1),
+    )
+
+    reports.reports = ()
+
+    assert evidence.generation.allocations[0].allocated_minutes == 60
+    assert evidence.current_inputs.tasks == (original_task,)
+    assert evidence.reports == (original_report,)
+
+
+def test_valid_evidence_does_not_make_review_actionable():
+    service, ids, _, _, _ = scenario(outcome=None)
+
+    result = preview(service, ids)
+
+    assert result.status is RecoveryProposalStatus.NEEDS_REVIEW
+    assert result.evidence is not None
+    assert result.evidence.reports == ()
+    assert result.can_propose_blocks is False
+    assert result.proposal.proposed_blocks == ()
+
+
+def test_foreign_revision_does_not_load_current_plan_evidence():
+    service, ids, revisions, reports, inputs = scenario()
+
+    foreign_student = uuid4()
+
+    result = preview(
+        service,
+        ids,
+        student_id=foreign_student,
+    )
+
+    assert result is None
+
+    assert revisions.calls == [
+        ("get", foreign_student, ids.revision_id),
+    ]
+
+    assert reports.calls == []
+    assert inputs.calls == []

@@ -6,12 +6,15 @@ The recovery workflow is real; database collaborators are test doubles.
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import SessionTransactionOrigin
 
 from app.api.v1 import recovery_preview
 from app.application.planning.recovery_orchestration import (
@@ -199,6 +202,13 @@ def api(monkeypatch):
     app.include_router(recovery_preview.router)
 
     session = MagicMock()
+    session.get_transaction.return_value = SimpleNamespace(
+        is_active=True,
+        origin=SessionTransactionOrigin.BEGIN,
+    )
+    session.is_active = True
+    session.in_nested_transaction.return_value = False
+    session.scalar.return_value = STUDENT
 
     def test_session():
         yield session
@@ -494,7 +504,7 @@ def test_malformed_revision_id_is_rejected(api):
     assert state["calls"] == []
 
 
-def test_router_does_not_save_or_commit(api):
+def test_router_does_not_persist_preview(api):
     client, state, session = api
 
     state["result"] = make_preview()
@@ -511,5 +521,161 @@ def test_router_does_not_save_or_commit(api):
     session.add_all.assert_not_called()
     session.flush.assert_not_called()
     session.commit.assert_not_called()
-    session.begin.assert_not_called()
+    session.begin.assert_called_once_with()
+    session.scalar.assert_called_once()
+    session.begin.return_value.__enter__.assert_called_once_with()
+    session.begin.return_value.__exit__.assert_called_once_with(
+        None, None, None
+    )
     session.execute.assert_not_called()
+
+
+def test_preview_locks_student_before_collecting_evidence(
+    api, monkeypatch
+):
+    client, state, session = api
+
+    preview = make_preview()
+    state["result"] = preview
+
+    observed = []
+
+    def capture_student_lock(statement):
+        session.begin.return_value.__enter__.assert_called_once_with()
+
+        assert state["constructor_calls"] == 0
+        assert state["calls"] == []
+
+        compiled = statement.compile(
+            dialect=postgresql.dialect()
+        )
+
+        sql = " ".join(str(compiled).split())
+
+        assert sql.startswith("SELECT students.id")
+        assert "FROM students" in sql
+        assert "WHERE students.id =" in sql
+        assert sql.endswith("FOR UPDATE")
+        assert list(compiled.params.values()) == [STUDENT]
+
+        observed.append("student_lock")
+
+        return STUDENT
+
+    original_serializer = recovery_preview._preview_response
+
+    def capture_response(result, *, evaluated_at):
+        assert observed == ["student_lock"]
+        assert state["constructor_calls"] == 1
+        assert len(state["calls"]) == 1
+
+        session.begin.return_value.__exit__.assert_not_called()
+
+        observed.append("response")
+
+        return original_serializer(
+            result,
+            evaluated_at=evaluated_at,
+        )
+
+    session.scalar.side_effect = capture_student_lock
+
+    monkeypatch.setattr(
+        recovery_preview,
+        "_preview_response",
+        capture_response,
+    )
+
+    response = client.post(
+        url(preview.source_revision_id),
+        headers=HEADERS,
+        json=body(),
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert observed == [
+        "student_lock",
+        "response",
+    ]
+
+    session.scalar.assert_called_once()
+    session.begin.assert_called_once_with()
+
+    session.begin.return_value.__exit__.assert_called_once_with(
+        None, None, None
+    )
+
+    session.add.assert_not_called()
+    session.add_all.assert_not_called()
+    session.flush.assert_not_called()
+    session.delete.assert_not_called()
+    session.execute.assert_not_called()
+    session.commit.assert_not_called()
+
+
+def test_missing_student_stops_preview_before_evidence_access(api):
+    client, state, session = api
+
+    session.scalar.return_value = None
+
+    response = client.post(
+        url(uuid4()),
+        headers=HEADERS,
+        json=body(),
+    )
+
+    assert response.status_code == 404
+
+    assert response.json()["detail"] == (
+        "Study plan revision not found."
+    )
+
+    assert state["constructor_calls"] == 0
+    assert state["calls"] == []
+
+    session.scalar.assert_called_once()
+    session.begin.assert_called_once_with()
+
+    exit_method = session.begin.return_value.__exit__
+
+    exit_method.assert_called_once()
+
+    exception_type, exception, traceback = (
+        exit_method.call_args.args
+    )
+
+    assert exception_type is HTTPException
+    assert exception.status_code == 404
+
+    session.add.assert_not_called()
+    session.flush.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "headers,payload,expected_status",
+    [
+        ({}, body(), 401),
+        (HEADERS, body(max_block_minutes=0), 422),
+    ],
+)
+def test_rejected_preview_does_not_open_transaction(
+    api, headers, payload, expected_status
+):
+    client, state, session = api
+
+    response = client.post(
+        url(uuid4()),
+        headers=headers,
+        json=payload,
+    )
+
+    assert response.status_code == expected_status
+
+    assert state["constructor_calls"] == 0
+    assert state["calls"] == []
+
+    session.begin.assert_not_called()
+    session.scalar.assert_not_called()
+    session.add.assert_not_called()
+    session.flush.assert_not_called()
