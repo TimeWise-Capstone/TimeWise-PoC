@@ -11,7 +11,7 @@ Token issuance is not recovery acceptance.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from app.application.planning.recovery_fingerprint import (
@@ -27,6 +27,8 @@ from app.application.planning.recovery_proposal_fingerprint import (
 from app.application.planning.recovery_proposal_token import (
     RecoveryProposalBinding,
     RecoveryProposalTokenCodec,
+    TOKEN_LIFETIME_SECONDS,
+    confirmation_scheduling_floor,
 )
 from app.application.planning.recovery_workflow import (
     RecoveryProposal,
@@ -133,6 +135,32 @@ def issue_recovery_preview_token(
     ):
         return None
 
+    floor = evidence.scheduling_not_before
+    issued_at = trusted_now
+
+    if floor is not None:
+        if floor != confirmation_scheduling_floor(
+            evidence.evaluated_at
+        ):
+            raise RecoveryTokenIssuanceError(
+                "Invalid confirmation scheduling floor."
+            )
+
+        if any(
+            block.interval.start_at < floor
+            for block in proposal.proposed_blocks
+        ):
+            raise RecoveryTokenIssuanceError(
+                "Proposed session precedes confirmation floor."
+            )
+
+        issued_at = evidence.evaluated_at
+
+        if trusted_now >= issued_at + timedelta(
+            seconds=TOKEN_LIFETIME_SECONDS
+        ):
+            return None
+
     binding = RecoveryProposalBinding(
         student_id=student_id,
         plan_id=preview.source_plan_id,
@@ -148,9 +176,10 @@ def issue_recovery_preview_token(
         evaluated_at=evidence.evaluated_at,
         max_block_minutes=evidence.max_block_minutes,
         status=proposal.status.value,
+        scheduling_not_before=floor,
     )
 
     return codec.issue(
         binding,
-        now=trusted_now,
+        now=issued_at,
     )

@@ -369,3 +369,156 @@ def test_foreign_availability_rejected():
 
     with pytest.raises(ValueError, match="another student"):
         propose(availability=(foreign,))
+
+
+# M9.6.3B.1 - Independent recovery scheduling start.
+
+
+def test_recovery_scheduling_floor_preserves_evaluation_and_sessions():
+    saved, _, future = setup()
+
+    result = propose(
+        saved=saved,
+        scheduling_not_before=at(12, 6),
+    )
+
+    assert result.status is RecoveryProposalStatus.READY
+
+    assert result.evaluated_at == NOW
+    assert result.protected_blocks == (future,)
+
+    assert tuple(
+        block.interval
+        for block in result.proposed_blocks
+    ) == (
+        TimeInterval(at(12, 6), at(13)),
+        TimeInterval(at(14), at(14, 6)),
+    )
+
+    assert result.unallocated_minutes == 0
+
+    assert (
+        result.ranked_tasks[0].explanation.context.evaluated_at
+        == NOW
+    )
+
+    assert (
+        result.ranked_tasks[0].explanation.context
+        .available_minutes_before_deadline
+        == 234
+    )
+
+    assert (
+        result.reconciliation.tasks[0].reported_completed_minutes
+        == 60
+    )
+
+    assert (
+        result.reconciliation.tasks[0].effective_remaining_minutes
+        == 120
+    )
+
+    assert (
+        result.reconciliation.tasks[0].reserved_minutes
+        == 60
+    )
+
+    assert saved.blocks == setup()[0].blocks
+
+
+def test_recovery_scheduling_floor_explains_reduced_capacity():
+    result = propose(
+        scheduling_not_before=at(12, 6),
+        availability=(
+            window(40, at(12), at(12, 30)),
+            window(41, at(13), at(14)),
+        ),
+    )
+
+    assert result.status is RecoveryProposalStatus.PARTIAL
+
+    assert tuple(
+        block.interval
+        for block in result.proposed_blocks
+    ) == (
+        TimeInterval(at(12, 6), at(12, 30)),
+    )
+
+    assert result.unallocated_minutes == 36
+
+    context = result.ranked_tasks[0].explanation.context
+
+    assert context.evaluated_at == NOW
+    assert context.available_minutes_before_deadline == 24
+
+
+def test_recovery_scheduling_floor_can_exhaust_free_capacity():
+    result = propose(
+        scheduling_not_before=at(12, 6),
+        availability=(
+            window(40, at(12), at(12, 6)),
+            window(41, at(13), at(14)),
+        ),
+    )
+
+    assert result.status is RecoveryProposalStatus.PARTIAL
+    assert result.proposed_blocks == ()
+    assert result.unallocated_minutes == 60
+
+    assert (
+        result.ranked_tasks[0].explanation.context
+        .available_minutes_before_deadline
+        == 0
+    )
+
+
+def test_recovery_scheduling_floor_at_evaluation_preserves_behavior():
+    original = propose()
+
+    restricted = propose(
+        scheduling_not_before=NOW,
+    )
+
+    assert restricted == original
+
+
+def test_recovery_scheduling_floor_normalizes_timezone_offsets():
+    utc_floor = at(12, 6)
+
+    local_floor = utc_floor.astimezone(
+        timezone(timedelta(hours=-5))
+    )
+
+    assert propose(
+        scheduling_not_before=local_floor,
+    ) == propose(
+        scheduling_not_before=utc_floor,
+    )
+
+
+def test_recovery_scheduling_floor_does_not_reclassify_history():
+    result = propose(
+        reports=(),
+        scheduling_not_before=at(14),
+    )
+
+    assert result.status is RecoveryProposalStatus.NEEDS_REVIEW
+    assert result.evaluated_at == NOW
+    assert result.protected_blocks == (setup()[2],)
+    assert result.proposed_blocks == ()
+    assert result.review_reasons
+
+
+@pytest.mark.parametrize(
+    "invalid_floor",
+    [
+        at(11, 59),
+        datetime(2026, 11, 24, 12, 6),
+        "2026-11-24T12:06:00Z",
+    ],
+)
+def test_recovery_rejects_invalid_scheduling_floor(invalid_floor):
+    with pytest.raises(ValueError, match="[Ss]cheduling start"):
+        propose(
+            scheduling_not_before=invalid_floor,
+        )

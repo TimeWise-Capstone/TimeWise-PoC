@@ -28,6 +28,7 @@ from app.domain.planning.study_block import StudyBlock
 from app.domain.planning.study_plan import StudyPlan
 from app.domain.planning.study_session_report import StudySessionReport
 from app.domain.planning.task_ranking import RankedTask
+from app.domain.planning.time_interval import TimeInterval
 
 
 class RecoveryProposalStatus(str, Enum):
@@ -107,12 +108,17 @@ def generate_recovery_proposal(
     commitments: Iterable[Commitment],
     evaluated_at: datetime,
     max_block_minutes: int = 60,
+    scheduling_not_before: datetime | None = None,
 ) -> RecoveryProposal:
     """Suggest new study blocks; never mutate or persist the source plan.
 
     The caller must load an authenticated student's inputs and allocation
     snapshot for this exact source-plan revision. This function does not
     check database revision freshness or authorize acceptance.
+
+    scheduling_not_before optionally restricts newly available
+    scheduling capacity without changing the evaluation instant,
+    historical progress classification or protected sessions.
     """
 
     if not isinstance(student_id, UUID):
@@ -129,6 +135,34 @@ def generate_recovery_proposal(
 
     if type(max_block_minutes) is not int or max_block_minutes <= 0:
         raise ValueError("max_block_minutes must be positive")
+
+    # Evaluation controls triage and priority scoring.
+    # The optional scheduling floor controls only new blocks.
+    if (
+        not isinstance(evaluated_at, datetime)
+        or evaluated_at.tzinfo is None
+        or evaluated_at.utcoffset() is None
+    ):
+        raise ValueError("Recovery evaluation time must be timezone-aware")
+
+    scheduling_floor = None
+
+    if scheduling_not_before is not None:
+        if (
+            not isinstance(scheduling_not_before, datetime)
+            or scheduling_not_before.tzinfo is None
+            or scheduling_not_before.utcoffset() is None
+        ):
+            raise ValueError("Scheduling start must be timezone-aware")
+
+        scheduling_floor = scheduling_not_before.astimezone(
+            timezone.utc
+        )
+
+        if scheduling_floor < evaluated_at.astimezone(timezone.utc):
+            raise ValueError(
+                "Scheduling start cannot precede evaluation time"
+            )
 
     task_items = tuple(tasks)
 
@@ -183,6 +217,27 @@ def generate_recovery_proposal(
         student_id=student_id,
         protected_blocks=protected,
     )
+
+    # Apply the floor only after validating and subtracting
+    # protected sessions. Existing sessions remain untouched.
+    #
+    # Both priority scoring and allocation must see the reduced
+    # capacity, while retaining the original evaluation instant.
+    if scheduling_floor is not None:
+        available = StudyCapacity(
+            free_windows=tuple(
+                TimeInterval(
+                    max(
+                        window.start_at.astimezone(timezone.utc),
+                        scheduling_floor,
+                    ),
+                    window.end_at.astimezone(timezone.utc),
+                )
+                for window in available.free_windows
+                if window.end_at.astimezone(timezone.utc)
+                > scheduling_floor
+            )
+        )
 
     unreserved_by_task = {
         item.task_id: item.unreserved_minutes

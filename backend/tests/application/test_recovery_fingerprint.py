@@ -244,8 +244,8 @@ def test_canonical_document_has_explicit_versions_and_fields(
         "timewise.fa2.recovery.evidence"
     )
 
-    assert document["schema_version"] == 1
-    assert document["recovery_policy_version"] == 1
+    assert document["schema_version"] == 2
+    assert document["recovery_policy_version"] == 2
 
     body = document["evidence"]
 
@@ -260,6 +260,7 @@ def test_canonical_document_has_explicit_versions_and_fields(
         "reports",
         "evaluated_at",
         "max_block_minutes",
+        "scheduling_not_before",
     }
 
     assert body["student_id"] == str(uid(1))
@@ -691,7 +692,7 @@ def test_schema_version_participates_in_fingerprint(
     monkeypatch.setattr(
         recovery_fingerprint,
         "EVIDENCE_FINGERPRINT_SCHEMA_VERSION",
-        2,
+        3,
     )
 
     assert fingerprint_recovery_evidence(
@@ -709,7 +710,7 @@ def test_recovery_policy_version_participates_in_fingerprint(
     monkeypatch.setattr(
         recovery_fingerprint,
         "RECOVERY_POLICY_VERSION",
-        2,
+        3,
     )
 
     assert fingerprint_recovery_evidence(

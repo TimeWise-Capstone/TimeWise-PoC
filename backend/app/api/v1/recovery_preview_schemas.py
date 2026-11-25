@@ -34,6 +34,8 @@ class RecoveryPreviewRequest(ApiSchema):
 
     evaluated_at: AwareDatetime
 
+    for_acceptance: bool = Field(default=False, strict=True)
+
     max_block_minutes: int = Field(
         default=60,
         gt=0,

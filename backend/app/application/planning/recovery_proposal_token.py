@@ -23,11 +23,12 @@ from app.application.planning import recovery_fingerprint
 from app.application.planning import recovery_proposal_fingerprint
 
 
-TOKEN_SCHEMA_VERSION = 1
+TOKEN_SCHEMA_VERSION = 2
 TOKEN_PURPOSE = "timewise.fa2.recovery.acceptance"
 TOKEN_PREFIX = "twra1"
 
 TOKEN_LIFETIME_SECONDS = 300
+CONFIRMATION_SAFETY_SECONDS = 60
 MINIMUM_KEY_BYTES = 32
 MAX_TOKEN_LENGTH = 4096
 
@@ -48,6 +49,15 @@ def _utc(value: datetime) -> datetime:
         raise ValueError("Timezone-aware server time is required.")
 
     return value.astimezone(timezone.utc)
+
+
+def confirmation_scheduling_floor(
+    evaluated_at: datetime,
+) -> datetime:
+    """Earliest new session after the confirmation window."""
+    return _utc(evaluated_at) + timedelta(
+        seconds=TOKEN_LIFETIME_SECONDS + CONFIRMATION_SAFETY_SECONDS
+    )
 
 
 def _timestamp(value: datetime) -> str:
@@ -126,6 +136,7 @@ class RecoveryProposalBinding:
     evaluated_at: datetime
     max_block_minutes: int
     status: str
+    scheduling_not_before: datetime | None = None
 
     def __post_init__(self) -> None:
         for value in (
@@ -175,6 +186,18 @@ class RecoveryProposalBinding:
             _utc(self.evaluated_at),
         )
 
+        if self.scheduling_not_before is not None:
+            floor = _utc(self.scheduling_not_before)
+
+            if floor != confirmation_scheduling_floor(
+                self.evaluated_at
+            ):
+                raise ValueError("Invalid confirmation scheduling floor.")
+
+            object.__setattr__(
+                self, "scheduling_not_before", floor
+            )
+
 
 @dataclass(frozen=True, slots=True)
 class RecoveryProposalTokenClaims:
@@ -191,6 +214,12 @@ class RecoveryProposalTokenClaims:
 
         if self.binding.evaluated_at > issued_at:
             raise ValueError("Future evaluation time is not allowed.")
+
+        if (
+            self.binding.scheduling_not_before is not None
+            and issued_at != self.binding.evaluated_at
+        ):
+            raise ValueError("Invalid confirmation time anchor.")
 
         if expires_at != issued_at + timedelta(
             seconds=TOKEN_LIFETIME_SECONDS
@@ -225,6 +254,10 @@ def _document(claims: RecoveryProposalTokenClaims) -> dict:
         "proposal_fingerprint": binding.proposal_fingerprint,
         "evaluated_at": _timestamp(binding.evaluated_at),
         "max_block_minutes": binding.max_block_minutes,
+        "scheduling_not_before": (
+            None if binding.scheduling_not_before is None
+            else _timestamp(binding.scheduling_not_before)
+        ),
         "status": binding.status,
         "issued_at": _timestamp(claims.issued_at),
         "expires_at": _timestamp(claims.expires_at),
@@ -248,6 +281,10 @@ def _claims_from_document(document: dict) -> RecoveryProposalTokenClaims:
         evaluated_at=_parse_timestamp(document["evaluated_at"]),
         max_block_minutes=document["max_block_minutes"],
         status=document["status"],
+        scheduling_not_before=(
+            None if document["scheduling_not_before"] is None
+            else _parse_timestamp(document["scheduling_not_before"])
+        ),
     )
 
     return RecoveryProposalTokenClaims(

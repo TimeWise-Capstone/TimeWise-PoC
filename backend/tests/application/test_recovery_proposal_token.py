@@ -148,6 +148,7 @@ def test_token_has_exact_claim_inventory(codec, binding):
         "proposal_fingerprint",
         "evaluated_at",
         "max_block_minutes",
+        "scheduling_not_before",
         "status",
         "issued_at",
         "expires_at",
@@ -157,7 +158,7 @@ def test_token_has_exact_claim_inventory(codec, binding):
         "timewise.fa2.recovery.acceptance"
     )
 
-    assert document["schema_version"] == 1
+    assert document["schema_version"] == 2
     assert document["student_id"] == str(STUDENT)
     assert document["plan_id"] == str(PLAN)
     assert document["source_revision_id"] == str(REVISION)
@@ -351,7 +352,7 @@ def test_codec_repr_redacts_signing_key(codec):
     "field,value",
     [
         ("purpose", "unrelated.workflow"),
-        ("schema_version", 2),
+        ("schema_version", 1),
         ("schema_version", True),
         ("recovery_policy_version", 999),
         ("evidence_schema_version", 999),

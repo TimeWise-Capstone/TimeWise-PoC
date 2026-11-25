@@ -41,11 +41,11 @@ from app.domain.planning.study_session_report import (
 from app.domain.planning.time_interval import TimeInterval
 
 
-EVIDENCE_FINGERPRINT_SCHEMA_VERSION = 1
+EVIDENCE_FINGERPRINT_SCHEMA_VERSION = 2
 
 # Bump the relevant version whenever canonicalization or material
 # recovery-policy semantics change incompatibly.
-RECOVERY_POLICY_VERSION = 1
+RECOVERY_POLICY_VERSION = 2
 
 EVIDENCE_FINGERPRINT_PURPOSE = "timewise.fa2.recovery.evidence"
 
@@ -67,6 +67,7 @@ _RECORD_FIELDS = {
         "reports",
         "evaluated_at",
         "max_block_minutes",
+        "scheduling_not_before",
     ),
     RecoveryGenerationEvidence: (
         "evaluated_at",

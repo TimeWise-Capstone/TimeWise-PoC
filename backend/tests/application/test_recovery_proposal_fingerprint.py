@@ -249,7 +249,7 @@ def test_canonical_document_contains_complete_proposal(proposal):
     )
 
     assert document["schema_version"] == 1
-    assert document["recovery_policy_version"] == 1
+    assert document["recovery_policy_version"] == 2
 
     body = document["proposal"]
 
@@ -553,7 +553,7 @@ def test_shared_recovery_policy_version_changes_fingerprint(
     monkeypatch.setattr(
         recovery_fingerprint,
         "RECOVERY_POLICY_VERSION",
-        2,
+        3,
     )
 
     assert fingerprint_recovery_proposal(proposal) != original

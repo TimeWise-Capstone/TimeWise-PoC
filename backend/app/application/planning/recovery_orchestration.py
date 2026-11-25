@@ -93,6 +93,7 @@ class CollectedRecoveryEvidence:
     reports: tuple[StudySessionReport, ...]
     evaluated_at: datetime
     max_block_minutes: int
+    scheduling_not_before: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +202,7 @@ class ReadOnlyRecoveryOrchestrationService:
         proposal_id: UUID,
         evaluated_at: datetime,
         max_block_minutes: int = 60,
+        scheduling_not_before: datetime | None = None,
     ) -> RecoveryPreview | None:
         """Preview recovery for one authenticated student's plan revision.
 
@@ -347,6 +349,7 @@ class ReadOnlyRecoveryOrchestrationService:
             reports=tuple(reports),
             evaluated_at=evaluated_at,
             max_block_minutes=max_block_minutes,
+            scheduling_not_before=scheduling_not_before,
         )
 
         # Generate from the exact collected evidence that future
@@ -362,6 +365,7 @@ class ReadOnlyRecoveryOrchestrationService:
             commitments=collected.current_inputs.commitments,
             evaluated_at=collected.evaluated_at,
             max_block_minutes=collected.max_block_minutes,
+            scheduling_not_before=collected.scheduling_not_before,
         )
 
         return RecoveryPreview(

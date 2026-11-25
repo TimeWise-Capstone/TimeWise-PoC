@@ -1525,3 +1525,165 @@ def test_freshness_temporal_policy_rejects_crossed_deadline():
         )
 
     assert error.value.reason == "academic_deadline_crossed"
+
+
+# M9.6.3B.2 - Trusted confirmation timing.
+
+
+@pytest.mark.parametrize(
+    "elapsed_seconds",
+    [2, TOKEN_LIFETIME_SECONDS, -1],
+)
+def test_live_confirmation_preview_uses_server_time(
+    token_http_api, monkeypatch, elapsed_seconds
+):
+    from app.api.v1 import recovery_preview
+    from app.application.planning.recovery_proposal_token import (
+        confirmation_scheduling_floor,
+    )
+
+    client, state, session, endpoint, headers, body = token_http_api
+
+    case = make_freshness_case()
+
+    # Make capacity available immediately so the scheduling
+    # floor materially changes the computed proposal.
+    inputs = case.original.evidence.current_inputs
+
+    availability = replace(
+        inputs.availability[0],
+        interval=TimeInterval(at(12), at(20)),
+    )
+
+    case.inputs.load_for_student.return_value = replace(
+        inputs,
+        availability=(availability,),
+    )
+
+    monkeypatch.setattr(
+        recovery_preview,
+        "ReadOnlyRecoveryOrchestrationService",
+        lambda *args: case.orchestration,
+    )
+
+    instants = iter((
+        NOW,
+        NOW + timedelta(seconds=elapsed_seconds),
+    ))
+
+    monkeypatch.setattr(
+        recovery_preview,
+        "recovery_server_now",
+        lambda: next(instants),
+    )
+
+    monkeypatch.setattr(
+        recovery_preview,
+        "issue_recovery_preview_token",
+        issue_recovery_preview_token,
+    )
+
+    response = client.post(
+        endpoint,
+        headers=headers,
+        json={
+            **body,
+            "evaluated_at": at(11).isoformat(),
+            "for_acceptance": True,
+        },
+    )
+
+    assert response.status_code == 200
+
+    payload = response.json()
+
+    assert payload["status"] == "ready"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert datetime.fromisoformat(payload["evaluated_at"]) == NOW
+
+    floor = confirmation_scheduling_floor(NOW)
+
+    assert payload["proposed_blocks"]
+
+    assert min(
+        datetime.fromisoformat(block["interval"]["start_at"])
+        for block in payload["proposed_blocks"]
+    ) == floor
+
+    if elapsed_seconds != 2:
+        assert payload["proposal_token"] is None
+        return
+
+    case.token = payload["proposal_token"]
+    assert isinstance(case.token, str)
+
+    checked_at = NOW + timedelta(seconds=2)
+
+    verified = reconstruct_verified_recovery_proposal(
+        case.token,
+        codec=case.codec,
+        service=case.orchestration,
+        student_id=STUDENT,
+        source_revision_id=REVISION,
+        clock=lambda: checked_at,
+        require_confirmation_window=True,
+    )
+
+    assert verified.claims.binding.evaluated_at == NOW
+    assert verified.claims.binding.scheduling_not_before == floor
+    assert verified.evidence.scheduling_not_before == floor
+    assert verified.claims.issued_at == NOW
+
+    assert verified.claims.expires_at == (
+        NOW + timedelta(seconds=TOKEN_LIFETIME_SECONDS)
+    )
+
+    assert verified.proposal.protected_blocks == (
+        case.original.proposal.protected_blocks
+    )
+
+    assert [
+        str(block.id)
+        for block in verified.proposal.proposed_blocks
+    ] == [
+        block["id"] for block in payload["proposed_blocks"]
+    ]
+
+    assert_preview_did_not_persist(session)
+
+
+def test_acceptance_verification_rejects_legacy_preview_token():
+    case = make_freshness_case()
+
+    with pytest.raises(RecoveryProposalFreshnessError) as error:
+        reconstruct_verified_recovery_proposal(
+            case.token,
+            codec=case.codec,
+            service=case.orchestration,
+            student_id=STUDENT,
+            source_revision_id=REVISION,
+            clock=lambda: NOW,
+            require_confirmation_window=True,
+        )
+
+    assert error.value.reason == "confirmation_window_required"
+    assert case.revisions.mock_calls == []
+    assert case.reports.mock_calls == []
+    assert case.inputs.mock_calls == []
+
+
+def test_client_cannot_supply_confirmation_floor(token_http_api):
+    client, state, session, endpoint, headers, body = token_http_api
+
+    response = client.post(
+        endpoint,
+        headers=headers,
+        json={
+            **body,
+            "for_acceptance": True,
+            "scheduling_not_before": at(12).isoformat(),
+        },
+    )
+
+    assert response.status_code == 422
+    session.begin.assert_not_called()

@@ -103,6 +103,14 @@ def _validate_temporal_freshness(
             "session_classification_changed"
         )
 
+    if evidence.scheduling_not_before is not None and any(
+        block.interval.start_at < evidence.scheduling_not_before
+        for block in proposal.proposed_blocks
+    ):
+        raise RecoveryProposalFreshnessError(
+            "proposed_session_precedes_confirmation_floor"
+        )
+
     if any(
         block.interval.start_at <= now
         for block in proposal.proposed_blocks
@@ -131,6 +139,7 @@ def reconstruct_verified_recovery_proposal(
     student_id: UUID,
     source_revision_id: UUID,
     clock: Callable[[], datetime],
+    require_confirmation_window: bool = False,
 ) -> VerifiedRecoveryProposal:
     """Authenticate, reconstruct, and compare a proposal without writing.
 
@@ -155,6 +164,14 @@ def reconstruct_verified_recovery_proposal(
 
     binding = claims.binding
 
+    if (
+        require_confirmation_window
+        and binding.scheduling_not_before is None
+    ):
+        raise RecoveryProposalFreshnessError(
+            "confirmation_window_required"
+        )
+
     # The existing orchestration service independently reloads
     # student-owned, current, revision-scoped recovery evidence.
     try:
@@ -164,6 +181,7 @@ def reconstruct_verified_recovery_proposal(
             proposal_id=binding.proposal_id,
             evaluated_at=binding.evaluated_at,
             max_block_minutes=binding.max_block_minutes,
+            scheduling_not_before=binding.scheduling_not_before,
         )
     except ValueError:
         # Changed or inconsistent domain evidence must not be
@@ -215,6 +233,7 @@ def reconstruct_verified_recovery_proposal(
         or evidence.source_revision_number != binding.source_revision_number
         or evidence.evaluated_at != binding.evaluated_at
         or evidence.max_block_minutes != binding.max_block_minutes
+        or evidence.scheduling_not_before != binding.scheduling_not_before
         or proposal.proposal_id != binding.proposal_id
         or proposal.source_plan_id != binding.plan_id
         or proposal.evaluated_at != binding.evaluated_at

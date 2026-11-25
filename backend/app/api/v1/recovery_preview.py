@@ -25,6 +25,9 @@ from app.application.planning.recovery_orchestration import (
     ReadOnlyRecoveryOrchestrationService,
     RecoveryPreview,
 )
+from app.application.planning.recovery_proposal_token import (
+    confirmation_scheduling_floor,
+)
 from app.application.planning.recovery_token_issuance import (
     RecoveryTokenIssuanceError,
     issue_recovery_preview_token,
@@ -243,12 +246,22 @@ def preview_historical_recovery(
         # Transaction completion releases the shared student lock.
         proposal_id = uuid4()
 
+        evaluation = request.evaluated_at
+        timing_settings = {}
+
+        if request.for_acceptance:
+            evaluation = recovery_server_now()
+            timing_settings["scheduling_not_before"] = (
+                confirmation_scheduling_floor(evaluation)
+            )
+
         preview = service.preview_for_student(
             student_id=student_id,
             revision_id=revision_id,
             proposal_id=proposal_id,
-            evaluated_at=request.evaluated_at,
+            evaluated_at=evaluation,
             max_block_minutes=request.max_block_minutes,
+            **timing_settings,
         )
 
         if preview is None:
@@ -259,7 +272,7 @@ def preview_historical_recovery(
 
         serialized = _preview_response(
             preview,
-            evaluated_at=request.evaluated_at,
+            evaluated_at=evaluation,
         )
 
         response.headers["Cache-Control"] = "no-store"
@@ -287,7 +300,9 @@ def preview_historical_recovery(
             if (
                 evidence is None
                 or proposal is None
-                or evidence.evaluated_at != request.evaluated_at
+                or evidence.evaluated_at != evaluation
+                or evidence.scheduling_not_before
+                    != timing_settings.get("scheduling_not_before")
                 or evidence.max_block_minutes != request.max_block_minutes
                 or proposal.proposal_id != proposal_id
             ):
