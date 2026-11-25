@@ -1,4 +1,5 @@
 import { useState } from "react";
+import StudySessionProgress from "./StudySessionProgress.jsx";
 
 import {
   listStudyPlanRevisions,
@@ -263,6 +264,14 @@ export default function StudyPlanHistory({
                   ))}
                 </ul>
               )}
+
+              <StudySessionProgress
+                key={detail.revision_id}
+                revisionId={detail.revision_id}
+                planId={planId}
+                blocks={detail.blocks}
+                taskById={taskById}
+              />
             </div>
           )}
         </div>

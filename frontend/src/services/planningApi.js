@@ -153,6 +153,27 @@ export function getHistoricalStudyPlanRevision(revisionId) {
   );
 }
 
+// FA2 historical study-session progress reporting.
+// Student identity is supplied by authentication, not by the client.
+export function listStudySessionReports(revisionId) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/reports`,
+  );
+}
+
+export function getStudySessionReport(revisionId, blockId) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/blocks/${encodeURIComponent(blockId)}/report`,
+  );
+}
+
+export function submitStudySessionReport(revisionId, blockId, report) {
+  return putJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/blocks/${encodeURIComponent(blockId)}/report`,
+    report,
+  );
+}
+
 // FA1 assessments
 
 export function listAssessments(courseId) {
