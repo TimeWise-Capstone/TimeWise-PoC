@@ -92,7 +92,13 @@ def utc(value):
 
 @pytest.fixture
 def make_case(monkeypatch):
-    engine = create_engine("sqlite+pysqlite:///:memory:")
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
 
     @event.listens_for(engine, "connect")
     def enable_foreign_keys(connection, _):
@@ -944,5 +950,399 @@ def test_invalid_retained_lineage_fails_closed(make_case):
             outcome=StudySessionOutcome.PARTIALLY_COMPLETED,
             reported_at=at(14),
         )
+
+    assert state(case) == before
+
+
+@pytest.fixture
+def http_case(make_case, monkeypatch):
+    """Use actual FastAPI authentication, routing and persistence.
+
+    Only the database connection source and trusted clock are
+    adapted for the isolated SQLite test environment.
+    """
+
+    from contextlib import ExitStack
+
+    from fastapi.testclient import TestClient
+
+    from app.api.v1 import recovery_preview
+    from app.api.v1.persistent_planning import get_db_session
+    from app.main import create_app
+
+    with ExitStack() as stack:
+
+        def factory(mode="ready"):
+            case = make_case(mode)
+
+            monkeypatch.setenv(
+                "TIMEWISE_ENVIRONMENT", "development"
+            )
+            monkeypatch.setenv(
+                "TIMEWISE_AUTH_MODE", "local-demo"
+            )
+            monkeypatch.setenv(
+                "TIMEWISE_DEMO_STUDENT_ID", str(case.owner)
+            )
+            monkeypatch.setenv(
+                "TIMEWISE_DEMO_TOKEN",
+                "isolated-recovery-http-test-token",
+            )
+            monkeypatch.setenv(
+                "TIMEWISE_RECOVERY_SIGNING_KEY_HEX",
+                bytes(range(32)).hex(),
+            )
+
+            case.clock = {"now": NOW}
+
+            monkeypatch.setattr(
+                recovery_preview,
+                "recovery_server_now",
+                lambda: case.clock["now"],
+            )
+
+            application = create_app()
+
+            def isolated_session():
+                with Session(case.engine) as session:
+                    yield session
+
+            application.dependency_overrides[
+                get_db_session
+            ] = isolated_session
+
+            case.client = stack.enter_context(
+                TestClient(application)
+            )
+
+            case.headers = {
+                "Authorization":
+                    "Bearer isolated-recovery-http-test-token"
+            }
+
+            base = (
+                "/api/v1/planning/revisions/"
+                f"{case.source.revision_id}/recovery"
+            )
+
+            case.preview_url = f"{base}/preview"
+            case.accept_url = f"{base}/accept"
+
+            case.body = {
+                "proposal_token": case.token,
+                "confirmed": True,
+            }
+
+            case.clock["now"] = (
+                NOW + timedelta(seconds=2)
+            )
+
+            return case
+
+        yield factory
+
+
+@pytest.mark.parametrize(
+    "mode,scheduled,shortage",
+    [
+        ("ready", 150, 0),
+        ("partial", 130, 20),
+    ],
+)
+def test_http_acceptance_and_expired_retry(
+    http_case, mode, scheduled, shortage,
+):
+    case = http_case(mode)
+
+    before = state(case)
+
+    # Obtain a new signed proposal through the actual HTTP
+    # preview endpoint, using its server-owned timing mode.
+    case.clock["now"] = NOW
+
+    preview = case.client.post(
+        case.preview_url,
+        headers=case.headers,
+        json={
+            "evaluated_at": NOW.isoformat(),
+            "max_block_minutes": 60,
+            "for_acceptance": True,
+        },
+    )
+
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["status"] == mode
+    assert preview.headers["Cache-Control"] == "no-store"
+
+    token = preview.json()["proposal_token"]
+    assert isinstance(token, str)
+
+    assert state(case) == before
+
+    body = {
+        "proposal_token": token,
+        "confirmed": True,
+    }
+
+    case.clock["now"] = NOW + timedelta(seconds=2)
+
+    response = case.client.post(
+        case.accept_url,
+        headers=case.headers,
+        json=body,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "no-store"
+
+    saved = response.json()
+
+    assert saved["source_revision_id"] == str(
+        case.source.revision_id
+    )
+
+    assert saved["revision_number"] == 2
+
+    assert saved["revision_id"] != str(
+        case.source.revision_id
+    )
+
+    assert saved["plan"]["plan_id"] == str(case.plan.id)
+
+    assert saved["plan"]["total_scheduled_minutes"] == (
+        scheduled
+    )
+
+    assert saved["plan"]["allocations"] == [{
+        "task_id": str(case.task),
+        "allocated_minutes": scheduled,
+        "unallocated_minutes": shortage,
+    }]
+
+    assert token not in response.text
+    assert sha256(token.encode()).hexdigest() not in response.text
+
+    after = state(case)
+
+    assert after["remaining"] == 150
+    assert len(after["revisions"]) == 2
+
+    # The same accepted request remains retryable after expiry.
+    case.clock["now"] = NOW + timedelta(hours=1)
+
+    retry = case.client.post(
+        case.accept_url,
+        headers=case.headers,
+        json=body,
+    )
+
+    assert retry.status_code == 200, retry.text
+    assert retry.json() == saved
+    assert state(case) == after
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Authorization": "Bearer invalid-token"}],
+)
+def test_http_acceptance_requires_authentication(
+    http_case, headers,
+):
+    case = http_case()
+    before = state(case)
+
+    response = case.client.post(
+        case.accept_url,
+        headers=headers,
+        json=case.body,
+    )
+
+    assert response.status_code == 401, response.text
+    assert state(case) == before
+
+
+@pytest.mark.parametrize(
+    "variation",
+    [
+        "missing-confirmation",
+        "false-confirmation",
+        "numeric-confirmation",
+        "client-student-id",
+        "client-blocks",
+    ],
+)
+def test_http_rejects_invalid_confirmation_fields(
+    http_case, variation,
+):
+    case = http_case()
+    before = state(case)
+    body = dict(case.body)
+
+    if variation == "missing-confirmation":
+        body.pop("confirmed")
+    elif variation == "false-confirmation":
+        body["confirmed"] = False
+    elif variation == "numeric-confirmation":
+        body["confirmed"] = 1
+    elif variation == "client-student-id":
+        body["student_id"] = str(case.other)
+    elif variation == "client-blocks":
+        body["blocks"] = []
+
+    response = case.client.post(
+        case.accept_url,
+        headers=case.headers,
+        json=body,
+    )
+
+    assert response.status_code == 422, response.text
+    assert state(case) == before
+
+
+@pytest.mark.parametrize(
+    "variation",
+    ["changed-task", "tampered-token", "expired-token"],
+)
+def test_http_rejects_ineligible_proposals(
+    http_case, variation,
+):
+    case = http_case()
+
+    body = dict(case.body)
+
+    if variation == "changed-task":
+        with Session(case.engine) as session:
+            with session.begin():
+                assert lock_student_for_update(
+                    session, case.owner
+                )
+
+                record = session.get(
+                    AcademicTaskRecord, case.task
+                )
+
+                record.title = "Changed academic evidence"
+
+    elif variation == "tampered-token":
+        # Mutate the signed payload, not base64 padding.
+        parts = body["proposal_token"].split(".")
+        assert len(parts) == 3
+
+        first = parts[1][0]
+        parts[1] = (
+            ("A" if first != "A" else "B")
+            + parts[1][1:]
+        )
+
+        body["proposal_token"] = ".".join(parts)
+
+    elif variation == "expired-token":
+        case.clock["now"] = NOW + timedelta(minutes=6)
+
+    before = state(case)
+
+    response = case.client.post(
+        case.accept_url,
+        headers=case.headers,
+        json=body,
+    )
+
+    assert response.status_code == 409, response.text
+
+    assert response.headers["Cache-Control"] == "no-store"
+
+    assert body["proposal_token"] not in response.text
+    assert state(case) == before
+
+
+def test_http_foreign_student_cannot_accept(
+    http_case, monkeypatch,
+):
+    case = http_case()
+    before = state(case)
+
+    monkeypatch.setenv(
+        "TIMEWISE_DEMO_STUDENT_ID",
+        str(case.other),
+    )
+
+    response = case.client.post(
+        case.accept_url,
+        headers=case.headers,
+        json=case.body,
+    )
+
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == (
+        "Study plan revision not found."
+    )
+
+    assert state(case) == before
+
+
+@pytest.mark.parametrize(
+    "configuration",
+    ["missing", "malformed"],
+)
+def test_http_acceptance_requires_signing_configuration(
+    http_case, monkeypatch, configuration,
+):
+    case = http_case()
+    before = state(case)
+
+    key = "TIMEWISE_RECOVERY_SIGNING_KEY_HEX"
+
+    if configuration == "missing":
+        monkeypatch.delenv(key, raising=False)
+    else:
+        monkeypatch.setenv(key, "malformed-key")
+
+    response = case.client.post(
+        case.accept_url,
+        headers=case.headers,
+        json=case.body,
+    )
+
+    assert response.status_code == 503, response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    assert state(case) == before
+
+
+def test_http_regeneration_conflict_preserves_progress(
+    http_case,
+):
+    case = http_case()
+
+    accepted = case.client.post(
+        case.accept_url,
+        headers=case.headers,
+        json=case.body,
+    )
+
+    assert accepted.status_code == 200, accepted.text
+
+    # A retained session is reported through its old alias.
+    submit_session(
+        case,
+        case.source.revision_id,
+        case.plan.blocks[1].id,
+        completed=20,
+        outcome=StudySessionOutcome.PARTIALLY_COMPLETED,
+        reported_at=at(14),
+    )
+
+    before = state(case)
+
+    response = case.client.put(
+        f"/api/v1/planning/plans/{case.plan.id}",
+        headers=case.headers,
+        json={
+            "evaluated_at": at(15).isoformat(),
+            "max_block_minutes": 60,
+        },
+    )
+
+    assert response.status_code == 409, response.text
+    assert "Reconcile" in response.json()["detail"]
 
     assert state(case) == before

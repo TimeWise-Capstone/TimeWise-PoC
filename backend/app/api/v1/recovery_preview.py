@@ -9,6 +9,9 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_student_id
 from app.api.v1.persistent_planning import get_db_session
+from app.api.v1.persistent_planning_adapter import (
+    study_plan_to_response,
+)
 from app.api.v1.planning_schemas import (
     IntervalSchema,
     PriorityContributionResponse,
@@ -17,6 +20,8 @@ from app.api.v1.planning_schemas import (
     TaskAllocationResponse,
 )
 from app.api.v1.recovery_preview_schemas import (
+    RecoveryAcceptanceRequest,
+    RecoveryAcceptanceResponse,
     RecoveryPreviewRequest,
     RecoveryPreviewResponse,
     RecoveryTaskBalanceResponse,
@@ -48,6 +53,10 @@ from app.infrastructure.repositories.study_plan_revision_reader import (
 from app.infrastructure.repositories.study_session_report_repository import (
     SqlAlchemyStudySessionReportRepository,
 )
+from app.infrastructure.recovery_acceptance import (
+    RecoveryAcceptanceNotFound,
+    accept_recovery_for_student,
+)
 from app.infrastructure.student_transaction_lock import (
     lock_student_for_update,
 )
@@ -63,7 +72,7 @@ def recovery_server_now() -> datetime:
 
 router = APIRouter(
     prefix="/api/v1/planning/revisions",
-    tags=["Recovery Preview"],
+    tags=["Recovery Preview", "Recovery Acceptance"],
 )
 
 
@@ -338,3 +347,95 @@ def preview_historical_recovery(
                 "proposal_token": token,
             }
         )
+
+
+@router.post(
+    "/{revision_id}/recovery/accept",
+    response_model=RecoveryAcceptanceResponse,
+    responses={
+        401: {"description": "Authentication required"},
+        404: {"description": "Source revision not found"},
+        409: {"description": "Recovery proposal no longer eligible"},
+        422: {"description": "Invalid recovery confirmation"},
+        503: {"description": "Recovery acceptance unavailable"},
+    },
+)
+def accept_historical_recovery(
+    revision_id: UUID,
+    request: RecoveryAcceptanceRequest,
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+    response: Response,
+) -> RecoveryAcceptanceResponse:
+    """Persist an explicitly confirmed, authenticated recovery proposal."""
+
+    no_store = {"Cache-Control": "no-store"}
+
+    if request.confirmed is not True:
+        raise HTTPException(
+            status_code=422,
+            detail="Explicit recovery confirmation is required.",
+            headers=no_store,
+        )
+
+    try:
+        codec = load_recovery_token_codec()
+    except RecoveryTokenConfigurationError:
+        raise HTTPException(
+            status_code=503,
+            detail="Recovery acceptance is unavailable.",
+            headers=no_store,
+        ) from None
+
+    if codec is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Recovery acceptance is unavailable.",
+            headers=no_store,
+        )
+
+    try:
+        # The existing coordinator owns the transaction.
+        # Do not open a second transaction around it.
+        accepted = accept_recovery_for_student(
+            session,
+            student_id=student_id,
+            source_revision_id=revision_id,
+            token=request.proposal_token,
+            confirmed=request.confirmed,
+            codec=codec,
+            clock=recovery_server_now,
+        )
+
+    except RecoveryAcceptanceNotFound:
+        raise HTTPException(
+            status_code=404,
+            detail="Study plan revision not found.",
+            headers=no_store,
+        ) from None
+
+    except ValueError:
+        # Never disclose token contents or another student's
+        # evidence through an acceptance error.
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Recovery proposal is no longer eligible. "
+                "Refresh your recovery preview."
+            ),
+            headers=no_store,
+        ) from None
+
+    response.headers["Cache-Control"] = "no-store"
+
+    # The transaction has committed. Serialize the accepted
+    # revision rather than recomputing scheduling decisions.
+    return RecoveryAcceptanceResponse(
+        source_revision_id=revision_id,
+        revision_id=accepted.revision_id,
+        revision_number=accepted.revision_number,
+        plan=study_plan_to_response(
+            accepted.plan,
+            result_snapshot=accepted.result_snapshot,
+        ),
+    )

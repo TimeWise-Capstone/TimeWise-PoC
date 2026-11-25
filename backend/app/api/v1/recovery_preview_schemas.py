@@ -10,6 +10,9 @@ from pydantic import (
     model_validator,
 )
 
+from app.api.v1.persistent_planning_schemas import (
+    PersistedStudyPlanResponse,
+)
 from app.api.v1.planning_schemas import (
     ApiSchema,
     RankedTaskResponse,
@@ -236,3 +239,29 @@ class RecoveryPreviewResponse(ApiSchema):
             )
 
         return self
+
+
+class RecoveryAcceptanceRequest(ApiSchema):
+    """Explicit confirmation of an authenticated recovery proposal."""
+
+    proposal_token: str = Field(
+        min_length=1,
+        max_length=MAX_TOKEN_LENGTH,
+        strict=True,
+    )
+
+    confirmed: bool = Field(strict=True)
+
+
+class RecoveryAcceptanceResponse(ApiSchema):
+    """The immutable accepted revision and its complete saved plan."""
+
+    source_revision_id: UUID
+    revision_id: UUID
+
+    revision_number: int = Field(
+        ge=2,
+        strict=True,
+    )
+
+    plan: PersistedStudyPlanResponse
