@@ -12,6 +12,13 @@
 > This records implementation evidence; formal VPository
 > reconciliation and FA-owner approval remain outstanding.
 
+> **Current M9.6.8 update (November 25, 2026):**
+> Explicit recovery acceptance, transactional persistence and
+> live FA2 integration have passed technical validation at `f404e88`.
+> See [FA2 completion record](FA2_M9_COMPLETION_2026-11-25.md).
+> The earlier preview and foundation sections remain historical.
+> Formal Visual Paradigm reconciliation remains pending.
+
 **Project:** TimeWise | INFO 49635
 **Reviewed:** November 17, 2026 (FA3/FA4 source reconciliation)
 **Reference implementation:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`; historical M8 source at `7a45b86`
@@ -470,8 +477,9 @@ This checkpoint **updates, but does not invalidate,** the historical M8 and S22â
       regeneration â†’ subsequent F5 recovery (mock/backend covered).
 - [x] Implement and locally verify historical revision access,
       persistent session reporting and read-only adaptive recovery previews.
-- [ ] Implement explicit recovery-proposal acceptance and persistence,
-      including freshness and transaction/concurrency safety.
+- [x] Implement and locally validate explicit recovery acceptance,
+      persistence, freshness and transaction/concurrency safety.
+- [x] Verify the live browser-to-PostgreSQL recovery workflow.
 - [ ] Implement manual study-block edits as a separate capability,
       if within scope.
 - [ ] Reconcile M9 recovery behaviour and structural elements with the
@@ -542,7 +550,7 @@ frontend-integrated, planned and formally approved work.
 A passing unit test or completed code milestone does not
 automatically approve a corresponding Visual Paradigm diagram.
 
-## M9 FA2 recovery-preview traceability update
+## Historical M9 FA2 recovery-preview traceability update
 
 | Model responsibility | Implementation evidence | Verification boundary |
 | --- | --- | --- |
@@ -560,7 +568,7 @@ A confirmed report is a persistent operation. A recovery preview is a read-only 
 
 The FA2 collaboration and interaction model should distinguish historical evidence retrieval, progress recording, recovery calculation, proposal review and future acceptance. Formal model reconciliation, VPository publication and team approval remain outstanding.
 
-## M9.6.2 - Recovery foundation traceability (November 25, 2026)
+## Historical M9.6.2 - Recovery foundation traceability (November 25, 2026)
 
 The following implementation responsibilities should be reconciled
 with the existing Software System Architecture and detailed
@@ -614,3 +622,49 @@ Accepted-plan composition and acceptance persistence are planned.
 - Preserve the formal Domain Model's conceptual responsibilities.
 - Reconcile the authoritative Visual Paradigm models separately;
   this Markdown traceability update is not a VPository commit.
+
+## M9.6 final FA2 traceability - November 25, 2026
+
+This section supersedes earlier FA2 implementation-status labels,
+without changing the historical verification evidence.
+
+| Model responsibility | Implementation correspondence |
+| --- | --- |
+| Student Web Interface | StudyPlanHistory, StudySessionProgress, StudyPlanRecoveryPreview, TaskPriority and planningApi |
+| API and Use-Case Orchestration | Authenticated preview and acceptance contracts in recovery_preview.py and recovery_preview_schemas.py |
+| Application Logic | Recovery orchestration, canonical fingerprints, authenticated proposal references, freshness reconstruction and accepted-plan composition |
+| Domain | Historical progress reconciliation, protected capacity, deterministic prioritization and feasible allocation |
+| Persistence and Data Access | recovery_acceptance.py, student_transaction_lock.py, study-plan and session-report repositories |
+| Shared security | Authenticated student identity and configured HMAC-SHA256 proposal signing |
+| FA3 consumer boundary | Existing latest-plan and current-task read contracts retained |
+
+The formal architecture remains a four-layer modular monolith.
+Recovery acceptance is not a separately deployed service.
+
+### Interaction correspondence
+
+1. Student selects a saved historical revision.
+2. Student confirms session progress where required.
+3. UI requests a read-only recovery preview.
+4. Backend collects authoritative evidence under the student lock.
+5. Backend returns explanations and an eligible signed proposal.
+6. Student reviews and explicitly confirms acceptance.
+7. Acceptance coordinator verifies ownership, receipts, freshness
+   and temporal eligibility under the shared transaction lock.
+8. Existing scheduling policies compose the complete accepted plan.
+9. Repositories persist effort, schedule, revision and lineage.
+10. Transaction commits before a successful response.
+11. UI refreshes authoritative task and plan data.
+
+Cancellation does not send an acceptance request.
+Rejected acceptance does not replace the saved schedule.
+An exact successful retry returns the original accepted result.
+
+Real PostgreSQL and live browser verification passed.
+No acceptance-specific database migration was introduced.
+
+The native Structural, Collaboration and Behavioural Overviews
+must be reconciled against these responsibilities. This document
+does not claim a new VPository revision or formal model approval.
+
+See [FA2 completion record](FA2_M9_COMPLETION_2026-11-25.md).

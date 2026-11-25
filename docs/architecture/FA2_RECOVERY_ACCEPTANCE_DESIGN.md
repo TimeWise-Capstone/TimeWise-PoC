@@ -4,7 +4,7 @@
 
 **Checkpoint:** M9.6.1B
 
-**Status:** Proposed implementation contract; not implemented or accepted.
+**Status:** Historical M9.6.1B design contract. Core implementation and technical validation subsequently completed through M9.6.8; see Section 11. Formal acceptance remains pending.
 
 **Implementation baseline:** `3f535d1a5af7e8cdb416e73788cb869f60494024`
 
@@ -511,3 +511,40 @@ The following must be finalized and tested before enabling acceptance:
 
 The proposed design remains subject to source review, implementation
 evidence, integration testing and formal team acceptance.
+
+## 11. Implementation disposition - November 25, 2026
+
+Sections 1-10 preserve the original acceptance design.
+The proposed HTTP boundary and outstanding decisions above
+describe the earlier design checkpoint, not current source status.
+
+| Design decision | Implemented disposition |
+| --- | --- |
+| Evidence identity | Versioned canonical evidence and proposal fingerprints |
+| Proposal authenticity | Configured HMAC-SHA256 signing |
+| Timing | Trusted server evaluation, five-minute validity and six-minute scheduling floor |
+| Confirmation | Explicit React confirmation and strict HTTP confirmation field |
+| Composition | Complete plan with protected and newly allocated sessions |
+| Persistence | Atomic effort reconciliation, plan update and new revision |
+| Receipt | Token digest and acceptance timestamp within revision snapshot |
+| Lineage | Validated retained-session aliases and canonical reports |
+| Retry | Original accepted revision returned on exact successful retry |
+| Concurrency | Shared student-row lock across relevant cooperating mutations |
+| Compatibility | Existing persisted-plan retrieval and academic task contracts |
+
+M9.6.8 validation passed at `f404e88`, including the real PostgreSQL
+acceptance suite and an actual browser-to-database journey.
+
+The RA-01 through RA-30 table remains the design verification
+catalogue. The executed evidence is grouped by requirement in
+the completion record rather than claiming that every RA case
+was separately rerun in PostgreSQL or a live browser.
+
+No new acceptance-specific database migration was introduced.
+Manual overrides, autonomous recovery and production hardening
+remain separate capabilities.
+
+See [FA2 completion record](FA2_M9_COMPLETION_2026-11-25.md)
+and [API contract matrix](API_CONTRACT_MATRIX.md).
+
+Formal requirements, model and team acceptance remain pending.

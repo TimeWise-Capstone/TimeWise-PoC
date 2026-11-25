@@ -13,6 +13,12 @@
 > These are scoped local technical results, not formal product
 > acceptance.
 
+> **Current M9.6.8 execution update (November 25, 2026):**
+> All 1198 established regression cases passed freshly.
+> The production build and separate live FA2 recovery journey
+> also passed at `f404e88`. See the final validation section
+> and [FA2 completion record](../architecture/FA2_M9_COMPLETION_2026-11-25.md).
+
 **Checkpoint:** November 17, 2026
 **Reference:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`
 **Coordinator:** To be confirmed by the team; FA owners provide case-specific evidence.
@@ -22,7 +28,7 @@
 
 Define how the team verifies implemented functional-area workflows, API contracts, student ownership, time-zone handling, persistence and error states. The Capstone Report should summarize **executed** results, while this plan records the scenarios and where their evidence is stored. An authored test is not a passing test; source integration is not live database acceptance.
 
-Out of scope as completed features: production AWS deployment, live OIDC/PKCE login, fully autonomous PDF extraction, recovery-proposal acceptance/persistence, manual study-block adjustment, autonomous plan replacement, reminder sending, machine-learned embeddings and longitudinal session-adherence analytics. Historical session reporting and read-only adaptive recovery previews are implemented in the subsequent M9 checkpoint.
+Out of scope as completed features: production AWS deployment, live OIDC/PKCE login, full PDF extraction, manual study-block adjustment, autonomous plan replacement, reminder delivery, machine-learned embeddings and longitudinal adherence analytics. Historical reporting, read-only recovery previews and explicit transactional recovery acceptance are implemented and locally validated through M9.6.8.
 
 ## 2. Test environment and safety
 
@@ -42,7 +48,7 @@ Out of scope as completed features: production AWS deployment, live OIDC/PKCE lo
 | FA2-01 | Rank tasks and explain scores | Deterministic contribution reasons and stable priority order | Backend tests implemented and part of passing isolated suite |
 | FA2-02 | Allocate feasible time | No scheduled block overlaps confirmed commitments or exceeds deadline/capacity | Backend tests implemented; historical PostgreSQL evidence exists |
 | FA2-03 | Generate, reload and regenerate a persistent plan | Saved blocks, priority reasons and allocations persist after F5 | Historical November 9 single-student PostgreSQL/browser demonstration; new full scenario pending |
-| FA2-04 | Missed-session adaptive recovery and manual adjustment | Recovery respects availability and student decisions | **Partial implementation / scoped local validation:** historical session reporting and read-only recovery proposals passed M9 tests; manual adjustment, acceptance and persistence remain planned |
+| FA2-04 | Missed-session adaptive recovery and manual adjustment | Recovery respects availability and student decisions | **Core recovery technically validated:** explicit reporting, preview, acceptance, transactional persistence and live integration passed in M9.6.8; manual adjustment remains separate |
 | FA3-01 | Dashboard uses saved courses, tasks and plan | Values match APIs, not hardcoded sample data | Mocked Playwright cases passed in the S25 43-test browser suite; independent real-data acceptance pending |
 | FA3-02 | Missing plan and API failure | Accessible empty, error and partial-data states | Mocked Playwright cases passed in S25 |
 | FA3-03 | Seven-day heatmap and responsive views | Scheduled-minute totals split across midnight; no horizontal overflow at phone/tablet/desktop | Mocked Playwright cases passed in S25 |
@@ -174,7 +180,7 @@ The cross-endpoint tests observe actual PostgreSQL blocking
 through `pg_blocking_pids()` while executing the real FastAPI
 endpoints, repositories and production locking helper.
 
-### Remaining acceptance verification
+### Remaining acceptance verification at the historical M9.6.2 checkpoint
 
 - Confirmation lead-time and scheduling-start policy.
 - Accepted-plan composition preserving protected sessions.
@@ -188,3 +194,54 @@ endpoints, repositories and production locking helper.
 
 These cases remain pending. The foundation tests do not establish
 that recovery acceptance has already been implemented.
+
+## M9.6 final validation update - November 25, 2026
+
+**Validated commit:** `f404e880e61ff27076c5da908051724df9dcc024`
+
+The following results supersede the earlier foundation-only
+verification status, while preserving all dated test history.
+
+| Checkpoint | Executed result |
+| --- | --- |
+| M9.6.7A-R1 | 13 real PostgreSQL tests passed |
+| M9.6.8A | Separate live browser-to-database recovery journey passed |
+| M9.6.8B standard backend | 1077 passed, 28 skipped, 1 warning; 26.17 seconds |
+| M9.6.8B PostgreSQL | 13 passed, 1 warning; 13.06 seconds |
+| M9.6.8B API client | 28 passed; no failures or skips |
+| M9.6.8B Chromium | 80 passed; approximately 1.4 minutes |
+| M9.6.8B production build | Passed; 51 modules transformed |
+| M9.6.8B overall | 1198 fresh passes; zero failures; 141.73 seconds elapsed |
+
+Thirteen standard opt-in skips were executed separately.
+Fifteen other opt-in backend cases and two legacy live browser
+API cases were outside the final regression inventory.
+
+The additional live recovery journey is recorded separately
+and is not counted in the 1198 automated regression cases.
+
+PostgreSQL validation covered complete and partial acceptance,
+duplicate concurrent requests, injected rollback, exact retry
+after expiry, canonical historical report aliases and repeated
+recovery from 180 to 150 to 130 remaining minutes.
+
+The live browser demonstrated review-required recovery,
+confirmed reporting, cancellation, explicit acceptance,
+academic effort refresh and persistence after reload.
+
+Independent database inspection confirmed 150 remaining and
+scheduled minutes, two historical revisions, one committed
+report and an acceptance receipt.
+
+The isolated PostgreSQL migration remained `d9e63f2a718b`.
+All 15 isolated table counts and both container identities
+were preserved. No development database connections or
+migrations occurred.
+
+Known nonblocking warnings include TestClient dependency
+deprecation and offline-navigation proxy messages.
+
+Independent-user validation, native model approval and a
+complete live cross-FA journey remain separate responsibilities.
+
+See [FA2 completion record](../architecture/FA2_M9_COMPLETION_2026-11-25.md).
