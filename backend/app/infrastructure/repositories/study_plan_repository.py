@@ -22,6 +22,18 @@ from app.infrastructure.models.study_plan_revision import (
     StudyPlanRevisionRecord,
 )
 
+from app.infrastructure.repositories.study_plan_revision_reader import (
+    SqlAlchemyStudyPlanRevisionReader,
+)
+from app.infrastructure.repositories.study_session_report_repository import (
+    SqlAlchemyStudySessionReportRepository,
+)
+
+
+class RecoveryProgressPending(ValueError):
+    """Current recovered sessions have progress requiring reconciliation."""
+
+
 class SqlAlchemyStudyPlanRepository:
     """Store complete plans within a caller-managed transaction."""
 
@@ -167,6 +179,66 @@ class SqlAlchemyStudyPlanRepository:
             return None
         return self.get_saved_for_student(student_id, latest_id)
 
+
+    def _guard_recovery_progress(self, student_id: UUID) -> None:
+        """Do not supersede a recovered plan with pending confirmed progress.
+
+        Existing ordinary generation behavior is unchanged for plans
+        that have never been recovered. Accepted progress is already
+        reflected in persisted task effort.
+
+        Historical revisions and acceptance receipts remain immutable.
+        """
+
+        current = self._session.scalar(
+            select(StudyPlanRecord)
+            .where(
+                StudyPlanRecord.student_id == student_id,
+                StudyPlanRecord.last_generated_at.is_not(None),
+            )
+            .order_by(
+                StudyPlanRecord.last_generated_at.desc(),
+                StudyPlanRecord.id.asc(),
+            )
+            .limit(1)
+        )
+
+        if current is None:
+            return
+
+        snapshot = current.result_snapshot
+
+        if (
+            not isinstance(snapshot, dict)
+            or "recovery_acceptance" not in snapshot
+        ):
+            return
+
+        latest = SqlAlchemyStudyPlanRevisionReader(
+            self._session
+        ).get_latest_for_plan(
+            student_id, current.id
+        )
+
+        if (
+            latest is None
+            or latest.result_snapshot != snapshot
+        ):
+            raise RuntimeError(
+                "Current recovery revision is inconsistent."
+            )
+
+        reports = SqlAlchemyStudySessionReportRepository(
+            self._session
+        ).list_for_revision(
+            student_id, latest.revision_id
+        )
+
+        if any(report.completed_minutes > 0 for report in reports):
+            raise RecoveryProgressPending(
+                "Reconcile reported recovery progress before regenerating."
+            )
+
     def save_for_student(
         self,
         student_id: UUID,
@@ -207,6 +279,15 @@ class SqlAlchemyStudyPlanRepository:
             raise ValueError(
                 "Cannot modify another student's study plan."
             )
+
+        # Recovery acceptance has already reconciled its progress
+        # inside the same student transaction. Ordinary generation
+        # must not discard confirmed progress on the current recovery.
+        if (
+            result_snapshot is None
+            or "recovery_acceptance" not in result_snapshot
+        ):
+            self._guard_recovery_progress(student_id)
 
         self._ensure_owned_tasks(
             student_id,

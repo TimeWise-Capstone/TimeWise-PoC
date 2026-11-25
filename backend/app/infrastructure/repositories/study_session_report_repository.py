@@ -104,6 +104,143 @@ class SqlAlchemyStudySessionReportRepository:
 
         return self._session.execute(statement).one_or_none()
 
+
+    def _retained_lineage(self, revision):
+        """Read explicit recovery lineage; ordinary revisions are independent."""
+        snapshot = revision.result_snapshot
+
+        if not isinstance(snapshot, dict):
+            return None
+
+        if "recovery_acceptance" not in snapshot:
+            return None
+
+        lineage = snapshot["recovery_acceptance"]
+
+        if not isinstance(lineage, dict):
+            raise RuntimeError("Invalid recovery lineage.")
+
+        retained = lineage.get("retained_block_ids")
+        parent = lineage.get("source_revision_id")
+
+        try:
+            if not isinstance(retained, list):
+                raise ValueError()
+
+            if any(type(value) is not str for value in retained):
+                raise ValueError()
+
+            identifiers = tuple(UUID(value) for value in retained)
+            parent_id = UUID(parent)
+
+            if len(identifiers) != len(set(identifiers)):
+                raise ValueError()
+
+        except (ValueError, TypeError, AttributeError):
+            raise RuntimeError("Invalid recovery lineage.") from None
+
+        return parent_id, identifiers
+
+    def _canonical_block(
+        self,
+        student_id: UUID,
+        revision_id: UUID,
+        block_id: UUID,
+        *,
+        lock: bool = False,
+    ):
+        """Follow retained-session links to their original archived block.
+
+        Only explicit recovery links establish shared identity.
+        Equal UUIDs in independent ordinary generations do not.
+        """
+
+        owned = self._owned_block(
+            student_id, revision_id, block_id, lock=lock
+        )
+
+        if owned is None:
+            return None
+
+        block, plan_id = owned
+
+        while True:
+            revision = self._session.get(
+                StudyPlanRevisionRecord,
+                block.revision_id,
+            )
+
+            if (
+                revision is None
+                or revision.student_id != student_id
+                or revision.plan_id != plan_id
+            ):
+                raise RuntimeError("Invalid recovery revision ownership.")
+
+            lineage = self._retained_lineage(revision)
+
+            if lineage is None:
+                break
+
+            parent_id, retained = lineage
+
+            if block_id not in retained:
+                break
+
+            parent = self._session.get(
+                StudyPlanRevisionRecord,
+                parent_id,
+            )
+
+            if (
+                parent is None
+                or parent.student_id != student_id
+                or parent.plan_id != plan_id
+                or parent.revision_number
+                    != revision.revision_number - 1
+            ):
+                raise RuntimeError("Invalid recovery lineage parent.")
+
+            previous = self._owned_block(
+                student_id, parent_id, block_id
+            )
+
+            if previous is None:
+                raise RuntimeError("Retained historical block missing.")
+
+            previous_block, previous_plan_id = previous
+
+            if (
+                previous_plan_id != plan_id
+                or previous_block.task_id != block.task_id
+                or previous_block.student_id != block.student_id
+                or self._stored_utc(previous_block.start_at)
+                    != self._stored_utc(block.start_at)
+                or self._stored_utc(previous_block.end_at)
+                    != self._stored_utc(block.end_at)
+            ):
+                raise RuntimeError("Retained historical block changed.")
+
+            # A retained alias must not have an independent report.
+            # Existing ambiguous data must fail closed.
+            if self._session.get(
+                StudySessionReportRecord,
+                (block.revision_id, block_id),
+            ) is not None:
+                raise RuntimeError("Duplicate retained-session report.")
+
+            block = previous_block
+
+        if lock and block.revision_id != revision_id:
+            return self._owned_block(
+                student_id,
+                block.revision_id,
+                block_id,
+                lock=True,
+            )
+
+        return block, plan_id
+
     def _as_domain(
         self,
         record: StudySessionReportRecord,
@@ -144,7 +281,7 @@ class SqlAlchemyStudySessionReportRepository:
         come only from the original historical block.
         """
 
-        owned = self._owned_block(
+        owned = self._canonical_block(
             student_id,
             revision_id,
             block_id,
@@ -157,6 +294,7 @@ class SqlAlchemyStudySessionReportRepository:
             )
 
         block, plan_id = owned
+        revision_id = block.revision_id
         planned_minutes = self._planned_minutes(block)
 
         # Validate outcome, minutes, IDs and timezone using the
@@ -230,7 +368,7 @@ class SqlAlchemyStudySessionReportRepository:
     ) -> StudySessionReport | None:
         """Return a report only if its historical block is accessible."""
 
-        owned = self._owned_block(
+        owned = self._canonical_block(
             student_id,
             revision_id,
             block_id,
@@ -240,6 +378,7 @@ class SqlAlchemyStudySessionReportRepository:
             return None
 
         block, plan_id = owned
+        revision_id = block.revision_id
 
         record = self._session.get(
             StudySessionReportRecord,
@@ -312,7 +451,7 @@ class SqlAlchemyStudySessionReportRepository:
 
         rows = self._session.execute(statement).all()
 
-        return tuple(
+        reports = [
             self._as_domain(
                 record,
                 student_id,
@@ -320,4 +459,43 @@ class SqlAlchemyStudySessionReportRepository:
                 block,
             )
             for record, block, plan_id in rows
+        ]
+
+        revision = self._session.get(
+            StudyPlanRevisionRecord, revision_id
         )
+
+        if revision is None or revision.student_id != student_id:
+            return ()
+
+        lineage = self._retained_lineage(revision)
+
+        if lineage is not None:
+            _, retained = lineage
+
+            for block_id in retained:
+                owned = self._owned_block(
+                    student_id, revision_id, block_id
+                )
+
+                if owned is None:
+                    raise RuntimeError(
+                        "Retained historical block missing."
+                    )
+
+                report = self.get_for_student(
+                    student_id,
+                    revision_id=revision_id,
+                    block_id=block_id,
+                )
+
+                if report is not None:
+                    reports.append(report)
+
+        if len({r.block_id for r in reports}) != len(reports):
+            raise RuntimeError("Duplicate session report.")
+
+        return tuple(sorted(
+            reports,
+            key=lambda r: (r.reported_at, r.block_id.int),
+        ))

@@ -291,3 +291,47 @@ def reconstruct_verified_recovery_proposal(
         proposal=proposal,
         verified_at=verified_at,
     )
+
+
+def recheck_verified_recovery_time(
+    verified: VerifiedRecoveryProposal,
+    *,
+    token: str,
+    codec: RecoveryProposalTokenCodec,
+    clock: Callable[[], datetime],
+) -> datetime:
+    """Revalidate a reconstructed proposal just before persistence.
+
+    The caller must still hold the original student lock.
+    No database evidence may be replaced between verification
+    and this check.
+    """
+
+    now = _server_time(clock)
+
+    if now < verified.verified_at:
+        raise RecoveryProposalFreshnessError(
+            "server_clock_moved_backwards"
+        )
+
+    claims = codec.verify(
+        token,
+        student_id=verified.evidence.student_id,
+        source_revision_id=(
+            verified.evidence.source_revision_id
+        ),
+        now=now,
+    )
+
+    if claims != verified.claims:
+        raise RecoveryProposalFreshnessError(
+            "verified_claims_changed"
+        )
+
+    _validate_temporal_freshness(
+        evidence=verified.evidence,
+        proposal=verified.proposal,
+        now=now,
+    )
+
+    return now

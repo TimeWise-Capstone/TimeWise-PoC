@@ -25,6 +25,7 @@ from app.infrastructure.repositories.scheduling_inputs_repository import (
     SqlAlchemySchedulingInputsRepository,
 )
 from app.infrastructure.repositories.study_plan_repository import (
+    RecoveryProgressPending,
     SqlAlchemyStudyPlanRepository,
 )
 from app.infrastructure.student_transaction_lock import (
@@ -93,12 +94,18 @@ def generate_persistent_plan(
             SqlAlchemyStudyPlanRepository(session),
         )
 
-        result = service.generate_for_student(
-            student_id=student_id,
-            plan_id=plan_id,
-            evaluated_at=request.evaluated_at,
-            max_block_minutes=request.max_block_minutes,
-        )
+        try:
+            result = service.generate_for_student(
+                student_id=student_id,
+                plan_id=plan_id,
+                evaluated_at=request.evaluated_at,
+                max_block_minutes=request.max_block_minutes,
+            )
+        except RecoveryProgressPending as exc:
+            raise HTTPException(
+                status_code=409,
+                detail=str(exc),
+            ) from exc
 
         response = study_plan_to_response(
             result.allocation.plan,
