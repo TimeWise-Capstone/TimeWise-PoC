@@ -139,6 +139,20 @@ export function getLatestPersistentStudyPlan() {
   return requestJson("/planning/plans/latest");
 }
 
+// FA2 historical study-plan revision discovery.
+// Requests use the existing same-origin API/proxy and authentication setup.
+export function listStudyPlanRevisions(planId) {
+  return requestJson(
+    `/planning/plans/${encodeURIComponent(planId)}/revisions`,
+  );
+}
+
+export function getHistoricalStudyPlanRevision(revisionId) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}`,
+  );
+}
+
 // FA1 assessments
 
 export function listAssessments(courseId) {

@@ -11,6 +11,7 @@ import {
   saveStudentCommitment,
 } from "../services/planningApi.js";
 import "./TaskPriority.css";
+import StudyPlanHistory from "../components/StudyPlanHistory.jsx";
 
 const newTask = () => ({
   id: crypto.randomUUID(),
@@ -1157,6 +1158,13 @@ export default function TaskPriority() {
             <p className="tp-panel-subtext">
               This older saved plan has no stored priority explanations.
             </p>
+          )}
+          {persistedPlanId && (
+            <StudyPlanHistory
+              key={persistedPlanId}
+              planId={persistedPlanId}
+              taskById={taskById}
+            />
           )}
           <section className="tp-summary-grid" aria-label="Study plan summary">
             <article className="tp-summary-card">
