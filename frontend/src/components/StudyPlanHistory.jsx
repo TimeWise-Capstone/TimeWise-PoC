@@ -1,5 +1,6 @@
 import { useState } from "react";
 import StudySessionProgress from "./StudySessionProgress.jsx";
+import StudyPlanRecoveryPreview from "./StudyPlanRecoveryPreview.jsx";
 
 import {
   listStudyPlanRevisions,
@@ -44,6 +45,7 @@ export default function StudyPlanHistory({
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const [progressVersion, setProgressVersion] = useState(0);
 
   async function loadHistory() {
     if (historyLoading) return;
@@ -270,6 +272,17 @@ export default function StudyPlanHistory({
                 revisionId={detail.revision_id}
                 planId={planId}
                 blocks={detail.blocks}
+                taskById={taskById}
+                onReportSaved={() =>
+                  setProgressVersion((value) => value + 1)
+                }
+              />
+
+              <StudyPlanRecoveryPreview
+                key={`${detail.revision_id}:${progressVersion}`}
+                revisionId={detail.revision_id}
+                planId={planId}
+                revisionNumber={detail.revision_number}
                 taskById={taskById}
               />
             </div>

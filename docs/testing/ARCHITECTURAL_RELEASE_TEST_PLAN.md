@@ -2,6 +2,8 @@
 
 > **S25 execution update (November 17, 2026):** See [S25 validation evidence](../architecture/S25_VALIDATION_2026-11-17.md). The earlier `de5af28` checkpoint and its pending statements are historical; 417 backend tests passed (14 skipped), the build passed and 43 Playwright tests passed. FA1 edit persistence was checked against the local database. This is not formal team or independent-user acceptance.
 
+> **M9 execution update (November 24, 2026):** The subsequent FA2 adaptive recovery-preview checkpoint passed standard backend, API-client, non-live browser, production-build and dedicated PostgreSQL recovery verification. See the M9 validation section below. The November 17 Architectural Release baseline remains historical; this update is not formal team or independent-user acceptance.
+
 **Checkpoint:** November 17, 2026
 **Reference:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`
 **Coordinator:** To be confirmed by the team; FA owners provide case-specific evidence.
@@ -11,7 +13,7 @@
 
 Define how the team verifies implemented functional-area workflows, API contracts, student ownership, time-zone handling, persistence and error states. The Capstone Report should summarize **executed** results, while this plan records the scenarios and where their evidence is stored. An authored test is not a passing test; source integration is not live database acceptance.
 
-Out of scope as completed features: production AWS deployment, live OIDC/PKCE login, fully autonomous PDF extraction, adaptive missed-session recovery, reminder sending, machine-learned embeddings and longitudinal session-adherence analytics. These are requirements for later iterations, not passing acceptance cases at this checkpoint.
+Out of scope as completed features: production AWS deployment, live OIDC/PKCE login, fully autonomous PDF extraction, recovery-proposal acceptance/persistence, manual study-block adjustment, autonomous plan replacement, reminder sending, machine-learned embeddings and longitudinal session-adherence analytics. Historical session reporting and read-only adaptive recovery previews are implemented in the subsequent M9 checkpoint.
 
 ## 2. Test environment and safety
 
@@ -31,7 +33,7 @@ Out of scope as completed features: production AWS deployment, live OIDC/PKCE lo
 | FA2-01 | Rank tasks and explain scores | Deterministic contribution reasons and stable priority order | Backend tests implemented and part of passing isolated suite |
 | FA2-02 | Allocate feasible time | No scheduled block overlaps confirmed commitments or exceeds deadline/capacity | Backend tests implemented; historical PostgreSQL evidence exists |
 | FA2-03 | Generate, reload and regenerate a persistent plan | Saved blocks, priority reasons and allocations persist after F5 | Historical November 9 single-student PostgreSQL/browser demonstration; new full scenario pending |
-| FA2-04 | Missed-session adaptive recovery and manual adjustment | Recovery respects availability and student decisions | **Planned, not implemented** |
+| FA2-04 | Missed-session adaptive recovery and manual adjustment | Recovery respects availability and student decisions | **Partial implementation / scoped local validation:** historical session reporting and read-only recovery proposals passed M9 tests; manual adjustment, acceptance and persistence remain planned |
 | FA3-01 | Dashboard uses saved courses, tasks and plan | Values match APIs, not hardcoded sample data | Mocked Playwright cases passed in the S25 43-test browser suite; independent real-data acceptance pending |
 | FA3-02 | Missing plan and API failure | Accessible empty, error and partial-data states | Mocked Playwright cases passed in S25 |
 | FA3-03 | Seven-day heatmap and responsive views | Scheduled-minute totals split across midnight; no horizontal overflow at phone/tablet/desktop | Mocked Playwright cases passed in S25 |
@@ -69,3 +71,61 @@ For each executed case, record: **case ID, tester, date/time, source commit, env
 - FA owners validate their workflow, identify deferred requirements and attach reproducible evidence to the existing Jira issues.
 - Cross-functional student-owned data must be consistent through the shared APIs; do not confuse a UI preview or mock with server persistence.
 - A coordinator reviews results and reconciles them with the Visual Paradigm models before any final acceptance declaration.
+
+## M9 validation update - November 24, 2026
+
+**Branch:** `feature/m9-fa2-adaptive-recovery`.
+
+**Source checkpoint:** `bde58f5d0d05c5c7bedfd6470f31950b4df1ba93` plus eight validated pending source/test files.
+
+**Scope:** Read-only adaptive recovery preview, persistent historical session reporting and regression preservation. This record does not establish production readiness, formal team acceptance or independent-user acceptance.
+
+### Executed validation
+
+| Checkpoint | Result | Evidence boundary |
+| --- | --- | --- |
+| M9.5.5E.5B-R1 | 1 passed, 1 warning (2.83 seconds) | Real FastAPI/PostgreSQL integration using disposable test database |
+| M9.5.5E.5C | 753 passed, 16 skipped, 1 warning (16.50 seconds) | Standard backend suite; PostgreSQL opt-in cases disabled |
+| M9.5.5E.5C | 22 passed, 0 failed, 0 skipped | Frontend history/reporting/recovery API-client tests |
+| M9.5.5E.5C | Production build passed (1.96 seconds) | Vite production compilation |
+| M9.5.5E.5C | Initial browser run: 68 passed, 3 failed | Existing responsive test lacked API fixtures |
+| M9.5.5E.5C-R1 | Focused responsive run: 3 passed | API fixtures added; existing assertions preserved |
+| M9.5.5E.5C-R1 | Full non-live browser run: 71 passed | Includes all nine recovery tests and all three responsive tests |
+| M9.5.5E.5D | Source audit passed | Eight pending source hashes and whitespace checks verified |
+
+The consolidated passing inventory is 847 test cases across these distinct test groups (753 standard backend + 1 real recovery integration + 22 API-client + 71 non-live browser cases). Focused reruns and recovery-specific subsets are not counted twice.
+
+One of the 16 opt-in backend skips was separately executed successfully as the recovery integration test. The remaining 15 opt-in cases were not rerun during this checkpoint. The two stateless live browser API cases were excluded from the 71-test non-live run.
+
+### FA2 recovery integration evidence
+
+- Disposable PostgreSQL 18 container: `timewise-fa2-recovery-pg`.
+- Database: `timewise_fa2_recovery_test`.
+- Alembic revision: `d9e63f2a718b`.
+- Authenticated plan generation persisted three 60-minute study blocks.
+- An unreported past session produced a review-required result.
+- A confirmed 30-minute partial-session report persisted and was retrievable using a new database session.
+- Exact report retries were idempotent; conflicting retries were rejected.
+- Recovery proposed 30 minutes of new study effort and protected 120 minutes in two future sessions.
+- Repeated previews left saved plans, tasks and revision history unchanged.
+- Another student's access to reports and recovery proposals was rejected.
+- All ten inspected fixture tables were empty before and after execution.
+- The development and isolated PostgreSQL container identities and running state were preserved.
+
+### Browser recovery evidence
+
+The recovery preview tests cover explicit request initiation, ready/partial/needs-review states, proposal reconciliation, rejection of unsafe or unrelated responses, retry handling, revision-switch invalidation and successful-report invalidation.
+
+The responsive tests verified the existing Study Plan form at 375px, 768px and 1440px after adding isolated API fixtures. No application layout or safety mechanism was modified to obtain these passes.
+
+### Known limitations and follow-up
+
+- Starlette TestClient emitted a dependency deprecation warning; dependencies were not upgraded as part of M9 validation.
+- Some existing navigation tests emitted proxy connection-refused messages with the live backend intentionally offline. Their assertions passed; complete fixture isolation remains a testing improvement.
+- Windows Git line-ending normalization warnings were observed; tracked and untracked whitespace checks passed.
+- Browser fixtures do not establish a full live browser-to-PostgreSQL recovery journey.
+- Recovery preview is not acceptance. A future acceptance transaction must revalidate current inputs, reports, ownership and revision/proposal freshness.
+- The response-schema handling of proposal identity in review-required states remains a defensive-hardening opportunity; the existing endpoint emits a null proposal identifier.
+- Manual overrides, accepted-plan persistence, automatic recovery policies, independent-user testing and complete live cross-FA acceptance remain outstanding.
+
+Relevant tests: `backend/tests/infrastructure/test_fa2_recovery_preview_pg.py`, `frontend/src/services/planningApi.recovery.test.mjs`, `frontend/e2e/study-plan-recovery-preview.spec.js` and `frontend/e2e/study-plan-responsive.spec.js`.

@@ -174,6 +174,21 @@ export function submitStudySessionReport(revisionId, blockId, report) {
   );
 }
 
+// FA2 read-only recovery proposal calculation.
+// POST requests a calculation; this endpoint does not save a plan.
+export function previewHistoricalStudyPlanRecovery(revisionId, settings) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/recovery/preview`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(settings),
+    },
+  );
+}
+
 // FA1 assessments
 
 export function listAssessments(courseId) {

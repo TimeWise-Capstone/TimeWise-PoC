@@ -105,6 +105,7 @@ export default function StudySessionProgress({
   planId,
   blocks,
   taskById = {},
+  onReportSaved,
 }) {
   const [expanded, setExpanded] = useState(false);
   const [reports, setReports] = useState(null);
@@ -265,6 +266,7 @@ export default function StudySessionProgress({
       );
 
       setReports(updated);
+      onReportSaved?.();
       setSubmissionSuccess(
         "Study-session progress recorded. Your saved plan was not changed.",
       );

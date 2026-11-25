@@ -23,7 +23,7 @@ infrastructure.
 
 ## 1. Project Status
 
-**Last reviewed:** November 17, 2026 — implementation baseline `0769ac63` plus local S25 FA1 stabilization. Verification: 417 backend passed / 14 skipped, 43 Playwright passed, production build passed. Formal team acceptance pending. See [S25 validation](docs/architecture/S25_VALIDATION_2026-11-17.md).
+**Last reviewed:** November 24, 2026 - M9 FA2 adaptive recovery preview checkpoint on `feature/m9-fa2-adaptive-recovery`, based on commit `bde58f5` plus validated pending implementation and test changes. Verification: 753 backend passed / 16 PostgreSQL opt-in skipped, 1 separate real PostgreSQL recovery integration passed, 22 frontend API-client tests passed, 71 non-live Playwright tests passed, and the production build passed. Formal team and independent-user acceptance remain pending. See the [test plan and M9 validation update](docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md). The November 17 [S25 validation](docs/architecture/S25_VALIDATION_2026-11-17.md) remains the historical Architectural Release record.
 
 TimeWise is an integrated **local proof of concept**, not a completed or publicly deployed product. The shared FastAPI application, React UI and PostgreSQL persistence expose implemented workflows with differing levels of end-to-end verification.
 
@@ -32,7 +32,7 @@ TimeWise is an integrated **local proof of concept**, not a completed or publicl
 | Functional area | Source-backed implementation | Remaining boundary |
 | --- | --- | --- |
 | FA1 — Academic Intake (Marcel) | Authenticated persistent courses and assessments; FA1 React CRUD/confirmation; confirmed assessment creates an FA2 academic task; edit persistence regression locally verified | PDF upload/extraction and formal FA-owner/independent-user acceptance remain outstanding |
-| FA2 — Scheduling & Recovery (Nawaf) | Student-scoped saved tasks, availability and commitments; deterministic priorities, explanations, capacity-aware study blocks, PostgreSQL study-plan snapshots and saved-plan recovery | Automatic missed-session recovery, manual block edits, plan acceptance and full live cross-FA workflow remain outstanding |
+| FA2 - Scheduling & Recovery (Nawaf) | Student-scoped scheduling inputs; deterministic priorities, explanations and feasible study blocks; persisted plan revisions; confirmed historical session reporting; explainable read-only recovery proposals protecting active/future study sessions | Recovery acceptance and persistence, manual block edits, autonomous adjustment policies and full live cross-FA acceptance remain outstanding |
 | FA3 — Student Experience & Analytics (Rowan) | API-backed home/analytics dashboard, planned workload heatmap; applicable mocked Playwright tests passed in the 43-test run | Completion/adherence history and reminder delivery remain future work; full live multi-FA acceptance pending |
 | FA4 — Recommendations (Zain) | Authenticated recommendation/feedback endpoints, keyword ranking and fallback, 43-resource PostgreSQL catalogue, saved feedback and React page | Semantic embeddings, feedback-driven reranking, independent-user acceptance and full cross-FA demonstration remain outstanding |
 
@@ -47,11 +47,31 @@ Shared infrastructure includes app-scoped SQLAlchemy engine/session lifecycle (S
 | FA3: saved-plan-backed dashboard | Integrated; mocked browser coverage passed in local 43-test Playwright run (separate from real database end-to-end acceptance) |
 | FA4: curated recommendation and feedback vertical slice | Source integrated in FastAPI/React; keyword ranker, fallback, resource migration and student-scoped feedback present |
 | FA1: confirmed assessment intake and PDF extraction | Manual assessment CRUD/confirmation and FA2 task handoff implemented; edit persistence locally verified; PDF extraction deferred |
-| M9: autonomous adaptive recovery | Planned, not implemented |
+| M9: responsible adaptive recovery | Historical revisions, persistent session reporting and read-only recovery previews implemented and locally tested; recovery acceptance and persistence remain planned |
 | AWS production deployment and formal end-user acceptance | Not verified |
 
-The current status is a **source-code assessment**, not a declaration of team acceptance, rubric completion, successful live browser tests or production readiness. See [Architectural Release Source Status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) and the [Architectural Release Test Plan](docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md) for evidence, gaps and next checks.
+The current status combines source-backed implementation and scoped local validation evidence. It is not a declaration of team acceptance, rubric completion, complete live browser-to-database acceptance or production readiness. See the [Architectural Release Source Status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) for the historical release baseline and the [Architectural Release Test Plan](docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md) for the subsequent M9 validation update.
 
+### M9 adaptive recovery preview
+
+The student can inspect immutable historical study-plan revisions, explicitly record study-session outcomes and request an explainable recovery preview.
+
+The recovery workflow:
+
+- Distinguishes unreported historical sessions from confirmed missed sessions.
+- Reconciles remaining effort against recorded progress and current academic inputs.
+- Protects active and future study sessions rather than replacing them unnecessarily.
+- Returns ready, partial or needs-review results with explicit evidence and explanations.
+- Displays proposed blocks and any unallocated effort without saving the proposal.
+- Clears the previous UI preview when the selected revision changes or session progress is successfully recorded.
+
+The authenticated recovery endpoint is `POST /api/v1/planning/revisions/{revision_id}/recovery/preview`. POST requests a calculation, not plan acceptance. A preview does not modify saved tasks, plans or revision history.
+
+Real PostgreSQL integration verified a 180-minute original plan, a 30-minute partial-session report, 120 minutes of protected future sessions and a 30-minute recovery proposal. Ownership isolation, retry semantics and preview non-mutation were verified.
+
+Recovery acceptance, transaction-safe proposal freshness verification, manual overrides and automatic plan replacement are not implemented by this checkpoint. The preview identifier is not a persisted acceptance token.
+
+See the [API contract matrix](docs/architecture/API_CONTRACT_MATRIX.md) and [model traceability](docs/architecture/model-traceability.md).
 ## 2. Functional Areas
 
 TimeWise is organized around four functional areas.
@@ -421,11 +441,11 @@ The following remain **unimplemented or incompletely verified** at this checkpoi
 
 - FA1: full PDF upload, extraction and review-before-confirmation; manual assessment CRUD and confirmation are implemented, with edit persistence locally verified.
 - FA1: actual PDF parsing/extraction with a review-before-use path.
-- FA2: missed-session detection/recovery, manual study-block adjustment, and explicit plan acceptance. Deterministic plan regeneration is implemented but not equivalent to adaptive recovery.
+- FA2: read-only missed-session recovery previews are implemented. Explicit proposal acceptance/persistence, transaction-safe freshness checks, manual study-block adjustment and autonomous recovery policies remain outstanding. Ordinary saved-plan regeneration remains a distinct operation.
 - FA3: persisted completion/adherence histories and real reminders. The current seven-day heatmap is computed from **scheduled blocks**, not a claim of completed study time.
 - FA4: semantic embeddings and learned ranking from stored feedback remain unimplemented. Local PostgreSQL schema/catalog and feedback retrieval were verified, but full end-to-end and independent-user acceptance remain outstanding.
 - Shared: production frontend login (Authorization Code + PKCE), real IdP connection, trusted account provisioning, cloud operations and public deployment.
-- Verification: 43 Playwright tests passed (mocked browser coverage plus two stateless live scheduler API checks). Formal independent-user and complete FA1→FA2→FA3/FA4 real-database acceptance remain outstanding; most recent saved plan has zero study blocks.
+- Verification: November 24 M9 validation recorded 753 standard backend passes, one separate real PostgreSQL recovery integration pass, 22 frontend API-client passes, 71 non-live Playwright passes and a successful production build. The historical November 17 result of 43 Playwright passes is retained in the S25 evidence record. Independent-user acceptance and a complete live cross-FA student journey remain outstanding.
 
 This is a partial but substantive integrated PoC. Use the [dated source status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) rather than older handoff checklists when preparing report claims.
 

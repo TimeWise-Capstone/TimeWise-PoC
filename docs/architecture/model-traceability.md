@@ -2,6 +2,8 @@
 
 > **S25 source/verification update (November 17):** This model-to-code table now reflects the FA1 assessment router and confirmation-to-FA2 task handoff. Local validation is recorded in [S25 validation](S25_VALIDATION_2026-11-17.md). Formal Visual Paradigm/model approval remains the FA owners responsibility.
 
+> **M9 source/verification update (November 24, 2026):** FA2 historical revisions, persistent session reporting and read-only adaptive recovery previews are implemented on `feature/m9-fa2-adaptive-recovery`, based on `bde58f5` plus validated pending changes. This is source-to-model traceability evidence, not confirmation that the authoritative Visual Paradigm diagrams have already been updated or approved.
+
 **Project:** TimeWise | INFO 49635
 **Reviewed:** November 17, 2026 (FA3/FA4 source reconciliation)
 **Reference implementation:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`; historical M8 source at `7a45b86`
@@ -456,8 +458,14 @@ This checkpoint **updates, but does not invalidate,** the historical M8 and S22�
 - [x] Preserve saved explanations and allocation snapshots on recovery.
 - [ ] Demonstrate *live* saved-input changes → same-plan-ID
       regeneration → subsequent F5 recovery (mock/backend covered).
-- [ ] Implement missed-session adaptive recovery, manual block edits,
-      and plan acceptance as separate capabilities, if within scope.
+- [x] Implement and locally verify historical revision access,
+      persistent session reporting and read-only adaptive recovery previews.
+- [ ] Implement explicit recovery-proposal acceptance and persistence,
+      including freshness and transaction/concurrency safety.
+- [ ] Implement manual study-block edits as a separate capability,
+      if within scope.
+- [ ] Reconcile M9 recovery behaviour and structural elements with the
+      authoritative FA2 Visual Paradigm models and obtain review.
 - [ ] Reconcile FA1–FA4 structural overviews with current code
       and clearly identify planned components.
 - [ ] Reconcile FA2 Collaboration Overview and sequence diagrams
@@ -523,3 +531,21 @@ frontend-integrated, planned and formally approved work.
 
 A passing unit test or completed code milestone does not
 automatically approve a corresponding Visual Paradigm diagram.
+
+## M9 FA2 recovery-preview traceability update
+
+| Model responsibility | Implementation evidence | Verification boundary |
+| --- | --- | --- |
+| Student Web Interface | `StudyPlanHistory.jsx`, `StudySessionProgress.jsx`, `StudyPlanRecoveryPreview.jsx`, `planningApi.js` | History, confirmed reports, explicit preview requests, explanation states and invalidation verified in mocked browser tests |
+| API and Use-Case Orchestration | `study_plan_revisions.py`, `session_reporting.py`, `recovery_preview.py`, `recovery_preview_schemas.py` | Authenticated historical access, reporting and recovery calculation |
+| Historical planning evidence | `backend/app/application/planning/recovery_evidence.py` | Validates historical evidence used by recovery |
+| Adaptive recovery orchestration | `backend/app/application/planning/recovery_orchestration.py` | Student-scoped evidence loading, compatibility checks and read-only orchestration |
+| Adaptive scheduling workflow | `backend/app/application/planning/recovery_workflow.py` and FA2 scheduling domain | Effort reconciliation, protected capacity, prioritization and recovery allocation |
+| Persistence and Data Access | Historical revision reader, session-report repository, scheduling-input repository and SQLAlchemy models/migrations | Real PostgreSQL report-to-preview integration at `d9e63f2a718b` |
+| Proposal acceptance and plan replacement | Future application transaction and acceptance contract | Not implemented or validated by M9 preview |
+
+The existing four-layer modular-monolith architecture remains unchanged. The recovery workflow uses existing application/domain boundaries and student-scoped repository access.
+
+A confirmed report is a persistent operation. A recovery preview is a read-only calculation that protects historical and current planning data. Any future accepted recovery must be treated as an explicit, separately validated write operation.
+
+The FA2 collaboration and interaction model should distinguish historical evidence retrieval, progress recording, recovery calculation, proposal review and future acceptance. Formal model reconciliation, VPository publication and team approval remain outstanding.
