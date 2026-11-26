@@ -320,31 +320,3 @@ service. Do not depict database row locking as a separate network service.
 The updated illustrative overview is `docs/TimeWise Software System
 Architecture V2.png`; the earlier M8 version remains available as V1.
 Review the authoritative Visual Paradigm models separately.
-
-## Implementation evidence update - November 25, 2026
-
-M9.6.8 completed technical validation of core student-confirmed
-FA2 adaptive recovery at `f404e88`.
-
-The implementation preserves the existing layered modular monolith.
-Read-only recovery calculation remains distinct from transactional
-acceptance. Relevant FA1 and FA2 mutations cooperate through the
-shared student-row lock.
-
-Canonical evidence and proposal fingerprints support authenticated,
-expiring proposal references and server-side reconstruction.
-
-The acceptance coordinator reuses existing domain policies and
-repositories. Durable receipts and retained-session lineage are
-stored in existing revision snapshots rather than introducing a
-separate proposal subsystem or acceptance-specific migration.
-
-Real PostgreSQL verified locking, concurrent duplicate acceptance,
-rollback, partial recovery and repeated progress reconciliation.
-The actual React-FastAPI-PostgreSQL recovery journey passed.
-Final regression recorded 1198 fresh passing cases.
-
-This implementation evidence does not change the ADR's Proposed
-approval status or establish formal Visual Paradigm acceptance.
-
-See [FA2 completion record](FA2_M9_COMPLETION_2026-11-25.md).

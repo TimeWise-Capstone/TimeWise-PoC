@@ -3,9 +3,9 @@
 
 import json
 from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.application.ports.study_plan_repository import SavedStudyPlan
@@ -17,21 +17,6 @@ from app.infrastructure.models.assessment import AssessmentRecord
 from app.infrastructure.models.course import CourseRecord
 from app.infrastructure.models.study_block import StudyBlockRecord
 from app.infrastructure.models.study_plan import StudyPlanRecord
-from app.infrastructure.models.study_plan_revision import (
-    StudyPlanRevisionBlockRecord,
-    StudyPlanRevisionRecord,
-)
-
-from app.infrastructure.repositories.study_plan_revision_reader import (
-    SqlAlchemyStudyPlanRevisionReader,
-)
-from app.infrastructure.repositories.study_session_report_repository import (
-    SqlAlchemyStudySessionReportRepository,
-)
-
-
-class RecoveryProgressPending(ValueError):
-    """Current recovered sessions have progress requiring reconciliation."""
 
 
 class SqlAlchemyStudyPlanRepository:
@@ -179,66 +164,6 @@ class SqlAlchemyStudyPlanRepository:
             return None
         return self.get_saved_for_student(student_id, latest_id)
 
-
-    def _guard_recovery_progress(self, student_id: UUID) -> None:
-        """Do not supersede a recovered plan with pending confirmed progress.
-
-        Existing ordinary generation behavior is unchanged for plans
-        that have never been recovered. Accepted progress is already
-        reflected in persisted task effort.
-
-        Historical revisions and acceptance receipts remain immutable.
-        """
-
-        current = self._session.scalar(
-            select(StudyPlanRecord)
-            .where(
-                StudyPlanRecord.student_id == student_id,
-                StudyPlanRecord.last_generated_at.is_not(None),
-            )
-            .order_by(
-                StudyPlanRecord.last_generated_at.desc(),
-                StudyPlanRecord.id.asc(),
-            )
-            .limit(1)
-        )
-
-        if current is None:
-            return
-
-        snapshot = current.result_snapshot
-
-        if (
-            not isinstance(snapshot, dict)
-            or "recovery_acceptance" not in snapshot
-        ):
-            return
-
-        latest = SqlAlchemyStudyPlanRevisionReader(
-            self._session
-        ).get_latest_for_plan(
-            student_id, current.id
-        )
-
-        if (
-            latest is None
-            or latest.result_snapshot != snapshot
-        ):
-            raise RuntimeError(
-                "Current recovery revision is inconsistent."
-            )
-
-        reports = SqlAlchemyStudySessionReportRepository(
-            self._session
-        ).list_for_revision(
-            student_id, latest.revision_id
-        )
-
-        if any(report.completed_minutes > 0 for report in reports):
-            raise RecoveryProgressPending(
-                "Reconcile reported recovery progress before regenerating."
-            )
-
     def save_for_student(
         self,
         student_id: UUID,
@@ -280,15 +205,6 @@ class SqlAlchemyStudyPlanRepository:
                 "Cannot modify another student's study plan."
             )
 
-        # Recovery acceptance has already reconciled its progress
-        # inside the same student transaction. Ordinary generation
-        # must not discard confirmed progress on the current recovery.
-        if (
-            result_snapshot is None
-            or "recovery_acceptance" not in result_snapshot
-        ):
-            self._guard_recovery_progress(student_id)
-
         self._ensure_owned_tasks(
             student_id,
             {block.task_id for block in plan.blocks},
@@ -308,25 +224,6 @@ class SqlAlchemyStudyPlanRepository:
                 raise ValueError(
                     "Study block ID belongs to another plan."
                 )
-
-
-        # M9: Determine the next historical revision before modifying
-        # the current plan. Existing plans must have been backfilled.
-        previous_number = self._session.scalar(
-            select(
-                func.max(StudyPlanRevisionRecord.revision_number)
-            ).where(
-                StudyPlanRevisionRecord.plan_id == plan.id,
-                StudyPlanRevisionRecord.student_id == student_id,
-            )
-        )
-
-        if existing is not None and previous_number is None:
-            raise RuntimeError(
-                "Existing study plan has no historical revision; "
-                "verify the M9 database migration and backfill."
-            )
-
 
         if existing is None:
             self._session.add(
@@ -360,40 +257,6 @@ class SqlAlchemyStudyPlanRepository:
             )
             for block in plan.blocks
         )
-
-
-        # M9: Append the newly saved plan to immutable history.
-        # The caller's transaction covers both current and historical
-        # records. The planning API holds a student-level row lock.
-        revision_id = uuid4()
-
-        self._session.add(
-            StudyPlanRevisionRecord(
-                id=revision_id,
-                plan_id=plan.id,
-                student_id=student_id,
-                revision_number=(previous_number or 0) + 1,
-                result_snapshot=result_snapshot,
-                generated_at=generated_at,
-                recorded_at=datetime.now(timezone.utc),
-            )
-        )
-
-        # Ensure the revision exists before adding its child blocks.
-        self._session.flush()
-
-        self._session.add_all(
-            StudyPlanRevisionBlockRecord(
-                revision_id=revision_id,
-                block_id=block.id,
-                student_id=student_id,
-                task_id=block.task_id,
-                start_at=block.interval.start_at,
-                end_at=block.interval.end_at,
-            )
-            for block in plan.blocks
-        )
-
 
         # The caller, not this repository, commits the transaction.
         self._session.flush()

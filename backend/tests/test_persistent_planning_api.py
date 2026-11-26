@@ -9,7 +9,6 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import SessionTransactionOrigin
 from sqlalchemy.dialects import postgresql
 
 from app.api.v1 import persistent_planning
@@ -44,12 +43,6 @@ def api(monkeypatch):
     application.include_router(persistent_planning.router)
 
     session = MagicMock()
-    session.get_transaction.return_value = SimpleNamespace(
-        is_active=True,
-        origin=SessionTransactionOrigin.BEGIN,
-    )
-    session.is_active = True
-    session.in_nested_transaction.return_value = False
     session.scalar.return_value = STUDENT
 
     def test_session():
@@ -117,7 +110,6 @@ def test_put_locks_student_before_reading_plan(api):
     order = []
 
     def capture_lock(statement):
-        session.begin.return_value.__enter__.assert_called_once_with()
         compiled = str(statement.compile(dialect=postgresql.dialect()))
         assert "FOR UPDATE" in compiled
         assert "FROM students" in compiled

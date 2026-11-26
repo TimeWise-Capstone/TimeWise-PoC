@@ -15,11 +15,9 @@ from app.api.v1.course_schemas import (
 from app.api.v1.persistent_planning import get_db_session
 from app.domain.academic.course import Course
 from app.infrastructure.models.course import CourseRecord
+from app.infrastructure.models.student import StudentRecord
 from app.infrastructure.repositories.course_repository import (
     SqlAlchemyCourseRepository,
-)
-from app.infrastructure.student_transaction_lock import (
-    lock_student_for_update,
 )
 
 
@@ -59,7 +57,7 @@ def save_course(
     )
 
     with session.begin():
-        if not lock_student_for_update(session, student_id):
+        if session.get(StudentRecord, student_id) is None:
             raise HTTPException(
                 status_code=404,
                 detail="Student record not found.",
