@@ -200,46 +200,6 @@ and private.
 Repeat this environment-loading step in each new terminal used
 to run a TimeWise service.
 
-### Configure FA2 recovery acceptance
-
-Explicit recovery acceptance requires the backend process
-environment variable `TIMEWISE_RECOVERY_SIGNING_KEY_HEX`.
-
-Use exactly 64 lowercase hexadecimal characters representing
-32 bytes of cryptographically random secret key material.
-
-From the repository root, Windows PowerShell:
-
-    $env:TIMEWISE_RECOVERY_SIGNING_KEY_HEX = (
-        & .\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
-    ).Trim()
-
-For macOS/Linux:
-
-    export TIMEWISE_RECOVERY_SIGNING_KEY_HEX="$(backend/.venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')"
-
-Run this in the backend terminal after loading the normal
-environment and before starting FastAPI.
-
-These commands generate a local-development signing key without
-printing it. Keep the key stable while reviewing and accepting
-proposals. A changed key invalidates outstanding unaccepted
-signed references.
-
-Never commit signing keys or expose them through React source,
-VITE_ variables, screenshots or logs.
-
-A missing signing key permits unsigned recovery previews,
-but acceptance is unavailable. A malformed key is rejected.
-
-The acceptance-capable proposal has a five-minute validity
-window and a further one-minute scheduling margin.
-Generate a fresh preview when the proposal expires or
-relevant evidence changes.
-
-Production key storage and rotation require separate
-deployment review.
-
 ## 5. Start PostgreSQL with Docker
 
 ### Option A — Fresh developer installation
@@ -349,18 +309,11 @@ cd backend
 cd ..
 ```
 
-The November 25 M9.6.8 isolated PostgreSQL validation used
-Alembic revision **`d9e63f2a718b`**, including historical planning
-and session-report persistence. Acceptance reuses existing
-revision snapshots; no acceptance-specific migration was added.
-
-Earlier November 17 development verification used
-`a4f7c2e91b3d`. The protected development database was not
-migrated during M9.6.8.
-
-Check the selected branch's tracked migration heads and current
-database revision before applying any migration. Back up and
-review existing databases before upgrading.
+The current tracked migration head is **`a4f7c2e91b3d`**; it includes
+the lookup-only `external_identities` mapping table and seeded FA4 resources. A fresh installation
+using `alembic upgrade head` will apply it. On any existing database,
+back up and review the migration before upgrading; S24 integration testing
+**did not** migrate the protected existing `timewise_dev` database.
 
 Alembic applies the tracked database migrations.
 
@@ -609,15 +562,10 @@ account provisioning.
 FA1 manual assessment persistence/confirmation and the FA2 task handoff are implemented; the S25 edit fix passed local regression/refresh checks. PDF upload/extraction remains incomplete.
 FA3 now reads saved courses, tasks and plans for its read-only workload dashboard;
 FA4 has an authenticated curated keyword recommendation/feedback workflow.
-Local S25 verification remains historical evidence.
-M9.6.8 now additionally verifies explicit FA2 recovery acceptance,
-transactional persistence and actual browser-to-PostgreSQL recovery.
-
-Manual study-block overrides, autonomous recovery, longitudinal
-adherence analytics, learned recommendations, production IdP
-integration and AWS deployment remain separate capabilities.
-
-See `docs/architecture/FA2_M9_COMPLETION_2026-11-25.md` and
+Local S25 verification recorded browser regression and PostgreSQL migration/feedback retrieval; this does not establish complete independent end-to-end acceptance. Full adaptive FA2 recovery,
+completion/adherence history, ML/embeddings, production IdP and AWS deployment
+also remain outstanding. See
+`docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md` and
 `docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md`.
 
 PDF extraction, a working production frontend login/identity-provider rollout,
@@ -656,38 +604,3 @@ Use Ctrl+C to stop the local FastAPI and Vite servers.
 
 For architecture details, consult the root README and
 docs/architecture/.
-
-## M9.6 recovery workflow verification
-
-With the backend signing key configured:
-
-1. Open the Study Plan page and retrieve the saved plan.
-2. Select the current historical revision.
-3. Record required session progress explicitly.
-4. Generate a recovery preview.
-5. Review protected sessions, new allocations and any shortfall.
-6. Explicitly confirm and accept an eligible proposal.
-7. Check refreshed remaining effort and revision history.
-8. Reload the browser and verify the saved result.
-
-Review-required results cannot be accepted.
-Cancelling confirmation does not persist recovery.
-
-If an acceptance response is uncertain, retry the exact proposal
-while the current interface retains it, or reload to inspect
-the authoritative saved result.
-
-Use the guarded, disposable FA2 PostgreSQL environment for
-automated integration tests. Never point those tests at
-valuable development or production data.
-
-The FA2 PostgreSQL switches are
-`TIMEWISE_FA2_RECOVERY_PG_TESTS` and
-`TIMEWISE_FA2_LOCK_PG_TESTS`.
-
-Their matching test database URL variables must point only
-to the verified isolated test database. Consult the guarded
-fixtures before enabling either suite.
-
-The November 25 completion evidence is documented in
-[FA2 completion record](../architecture/FA2_M9_COMPLETION_2026-11-25.md).

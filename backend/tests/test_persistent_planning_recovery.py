@@ -9,7 +9,6 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import SessionTransactionOrigin
 
 from app.api.v1 import persistent_planning
 from app.api.v1.persistent_planning_adapter import study_plan_to_response
@@ -42,13 +41,6 @@ def api(monkeypatch):
     app = FastAPI()
     app.include_router(persistent_planning.router)
     session = MagicMock()
-    session.get_transaction.return_value = SimpleNamespace(
-        is_active=True,
-        origin=SessionTransactionOrigin.BEGIN,
-    )
-    session.is_active = True
-    session.in_nested_transaction.return_value = False
-    session.scalar.return_value = STUDENT
 
     def test_session():
         yield session
