@@ -35,6 +35,9 @@ from app.infrastructure.repositories.course_repository import (
 from app.infrastructure.repositories.scheduling_inputs_writer import (
     SqlAlchemySchedulingInputsWriter,
 )
+from app.infrastructure.student_transaction_lock import (
+    lock_student_for_update,
+)
 
 
 router = APIRouter(
@@ -60,8 +63,20 @@ def _to_response(assessment: Assessment) -> AssessmentResponse:
     )
 
 
-def _ensure_owned_course(session: Session, student_id: UUID, course_id: UUID) -> None:
-    if session.get(StudentRecord, student_id) is None:
+def _ensure_owned_course(
+    session: Session,
+    student_id: UUID,
+    course_id: UUID,
+    *,
+    lock_student: bool = False,
+) -> None:
+    """Validate ownership, locking first for academic-data writes."""
+    if lock_student:
+        student_exists = lock_student_for_update(session, student_id)
+    else:
+        student_exists = session.get(StudentRecord, student_id) is not None
+
+    if not student_exists:
         raise _not_found("Student record not found.")
 
     course = SqlAlchemyCourseRepository(session).get_for_student(student_id, course_id)
@@ -103,7 +118,9 @@ def save_assessment(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     with session.begin():
-        _ensure_owned_course(session, student_id, course_id)
+        _ensure_owned_course(
+            session, student_id, course_id, lock_student=True
+        )
 
         repository = SqlAlchemyAssessmentRepository(session)
         service = AssessmentService(repository)
@@ -135,7 +152,9 @@ def confirm_assessment(
     session: Annotated[Session, Depends(get_db_session)],
 ) -> ConfirmAssessmentResponse:
     with session.begin():
-        _ensure_owned_course(session, student_id, course_id)
+        _ensure_owned_course(
+            session, student_id, course_id, lock_student=True
+        )
 
         repository = SqlAlchemyAssessmentRepository(session)
         existing = repository.get_for_student(student_id, assessment_id)
@@ -176,7 +195,9 @@ def delete_assessment(
     session: Annotated[Session, Depends(get_db_session)],
 ) -> None:
     with session.begin():
-        _ensure_owned_course(session, student_id, course_id)
+        _ensure_owned_course(
+            session, student_id, course_id, lock_student=True
+        )
 
         repository = SqlAlchemyAssessmentRepository(session)
         existing = repository.get_for_student(student_id, assessment_id)
