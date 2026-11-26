@@ -8,6 +8,8 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import SessionTransactionOrigin
 
 from app.api.v1 import courses
 from app.domain.academic.course import Course
@@ -43,6 +45,13 @@ def api(monkeypatch):
     application.include_router(courses.router)
 
     session = MagicMock()
+    session.get_transaction.return_value = SimpleNamespace(
+        is_active=True,
+        origin=SessionTransactionOrigin.BEGIN,
+    )
+    session.is_active = True
+    session.in_nested_transaction.return_value = False
+    session.scalar.return_value = STUDENT
 
     def test_session():
         yield session
@@ -98,7 +107,7 @@ def test_put_rejects_client_student_id(api):
 
 def test_put_requires_existing_student(api):
     client, session = api
-    session.get.return_value = None
+    session.scalar.return_value = None
 
     response = client.put(
         PATH,
@@ -108,6 +117,8 @@ def test_put_requires_existing_student(api):
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Student record not found."
+    session.scalar.assert_called_once()
+    session.get.assert_not_called()
 
 
 def test_put_cannot_overwrite_another_students_course(api):
@@ -279,3 +290,149 @@ def test_get_course_hides_inaccessible_records(
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Course not found."
+
+
+def test_course_save_locks_student_before_course_lookup(
+    api, monkeypatch
+):
+    client, session = api
+
+    order = []
+
+    def capture_lock(statement):
+
+        session.begin.return_value.__enter__.assert_called_once_with()
+
+        compiled = statement.compile(
+            dialect=postgresql.dialect()
+        )
+
+        sql = " ".join(str(compiled).split())
+
+        assert sql.startswith("SELECT students.id")
+        assert "FROM students" in sql
+        assert "WHERE students.id =" in sql
+        assert sql.endswith("FOR UPDATE")
+
+        assert list(compiled.params.values()) == [STUDENT]
+
+        order.append("student_lock")
+
+        return STUDENT
+
+    def capture_course_lookup(model, identifier):
+
+        assert model is CourseRecord
+        assert identifier == COURSE_ID
+
+        assert order == ["student_lock"]
+
+        order.append("course_lookup")
+
+        return None
+
+    def capture_course_save(student_id, course):
+
+        assert student_id == STUDENT
+        assert course.id == COURSE_ID
+
+        assert order == [
+            "student_lock",
+            "course_lookup",
+        ]
+
+        order.append("course_save")
+
+    session.scalar.side_effect = capture_lock
+    session.get.side_effect = capture_course_lookup
+
+    repository = MagicMock()
+
+    repository.save_for_student.side_effect = (
+        capture_course_save
+    )
+
+    repository_factory = MagicMock(
+        return_value=repository
+    )
+
+    monkeypatch.setattr(
+        courses,
+        "SqlAlchemyCourseRepository",
+        repository_factory,
+    )
+
+    response = client.put(
+        PATH,
+        headers=HEADERS,
+        json=BODY,
+    )
+
+    assert response.status_code == 200, response.text
+
+    assert response.json()["id"] == str(COURSE_ID)
+
+    assert order == [
+        "student_lock",
+        "course_lookup",
+        "course_save",
+    ]
+
+    repository_factory.assert_called_once_with(session)
+    repository.save_for_student.assert_called_once()
+
+    session.begin.assert_called_once()
+    session.scalar.assert_called_once()
+
+    session.begin.return_value.__exit__.assert_called_once_with(
+        None, None, None
+    )
+
+
+@pytest.mark.parametrize(
+    "path,expected_status",
+    [
+        ("/api/v1/courses", 200),
+        (PATH, 404),
+    ],
+)
+def test_course_reads_do_not_acquire_write_lock(
+    api, monkeypatch, path, expected_status
+):
+    client, session = api
+
+    repository = MagicMock()
+
+    repository.list_for_student.return_value = ()
+    repository.get_for_student.return_value = None
+
+    monkeypatch.setattr(
+        courses,
+        "SqlAlchemyCourseRepository",
+        MagicMock(return_value=repository),
+    )
+
+    response = client.get(
+        path,
+        headers=HEADERS,
+    )
+
+    assert response.status_code == expected_status
+
+    session.begin.assert_not_called()
+    session.scalar.assert_not_called()
+
+    if path == "/api/v1/courses":
+
+        assert response.json() == []
+
+        repository.list_for_student.assert_called_once_with(
+            STUDENT
+        )
+
+    else:
+
+        repository.get_for_student.assert_called_once_with(
+            STUDENT,
+            COURSE_ID,
+        )

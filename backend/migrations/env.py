@@ -7,6 +7,7 @@ from app.infrastructure.database import create_database_engine
 from app.infrastructure.orm_base import Base
 
 # Import persistent models to register their tables with Base.metadata.
+
 from app.infrastructure.models import (  # noqa: F401
     academic_task,
     assessment,
@@ -19,7 +20,10 @@ from app.infrastructure.models import (  # noqa: F401
     student,
     study_block,
     study_plan,
+    study_plan_revision,
+    study_session_report,
 )
+
 
 from alembic import context
 

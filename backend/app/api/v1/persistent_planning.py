@@ -6,7 +6,6 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_student_id
@@ -21,13 +20,16 @@ from app.application.planning.planning_snapshot import build_planning_snapshot
 from app.application.planning.persistent_planning import (
     PersistentPlanningService,
 )
-from app.infrastructure.models.student import StudentRecord
 from app.infrastructure.models.study_plan import StudyPlanRecord
 from app.infrastructure.repositories.scheduling_inputs_repository import (
     SqlAlchemySchedulingInputsRepository,
 )
 from app.infrastructure.repositories.study_plan_repository import (
+    RecoveryProgressPending,
     SqlAlchemyStudyPlanRepository,
+)
+from app.infrastructure.student_transaction_lock import (
+    lock_student_for_update,
 )
 
 
@@ -72,12 +74,7 @@ def generate_persistent_plan(
         # for this student across independent FastAPI workers/instances.
         # Locking the student (rather than an existing plan) also protects
         # first-time generation, when the plan row does not yet exist.
-        locked_student_id = session.scalar(
-            select(StudentRecord.id)
-            .where(StudentRecord.id == student_id)
-            .with_for_update()
-        )
-        if locked_student_id is None:
+        if not lock_student_for_update(session, student_id):
             raise HTTPException(
                 status_code=404,
                 detail="Student record not found.",
@@ -97,12 +94,18 @@ def generate_persistent_plan(
             SqlAlchemyStudyPlanRepository(session),
         )
 
-        result = service.generate_for_student(
-            student_id=student_id,
-            plan_id=plan_id,
-            evaluated_at=request.evaluated_at,
-            max_block_minutes=request.max_block_minutes,
-        )
+        try:
+            result = service.generate_for_student(
+                student_id=student_id,
+                plan_id=plan_id,
+                evaluated_at=request.evaluated_at,
+                max_block_minutes=request.max_block_minutes,
+            )
+        except RecoveryProgressPending as exc:
+            raise HTTPException(
+                status_code=409,
+                detail=str(exc),
+            ) from exc
 
         response = study_plan_to_response(
             result.allocation.plan,
