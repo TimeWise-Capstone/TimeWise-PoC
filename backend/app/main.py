@@ -13,6 +13,7 @@ from app.api.v1.planning_demo import router as planning_demo_router
 from app.api.v1.courses import router as courses_router
 from app.api.v1.resources import router as resources_router
 from app.api.v1.assessments import router as assessments_router
+from app.api.v1.syllabus import router as syllabus_router
 from app.api.v1.scheduling_inputs import router as scheduling_inputs_router
 from app.api.v1.session_reporting import router as session_reporting_router
 from app.api.v1.recovery_preview import router as recovery_preview_router
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
     application.include_router(courses_router)
     application.include_router(resources_router)
     application.include_router(assessments_router)
+    application.include_router(syllabus_router)
     application.include_router(scheduling_inputs_router)
     application.include_router(api_router)
 
