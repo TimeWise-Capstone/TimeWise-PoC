@@ -66,7 +66,7 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 
 ## 2. Registered HTTP endpoint inventory
 
-**Always-registered application routes: 27** (7 FA1 + 16 FA2 + 3 FA4 + 1 shared health). Seven M9 operations extend the original November 17 inventory of 20. Framework documentation URLs and the conditional demonstration operation are excluded.
+**Always-registered application routes: 28** (8 FA1 + 16 FA2 + 3 FA4 + 1 shared health). Seven M9 operations extend the original November 17 inventory of 20. Framework documentation URLs and the conditional demonstration operation are excluded.
 
 | FA / owner | Method | HTTP path | Request model / input | Response model | Source-visible status |
 | --- | --- | --- | --- | --- | --- |
@@ -74,6 +74,7 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 | FA1 / Marcel | `PUT` | `/api/v1/courses/{course_id}` | `course_id: UUID`; `SaveCourseRequest` | `CourseResponse` | Implemented; connected to Academic Intake |
 | FA1 / Marcel | `GET` | `/api/v1/courses` | None | `list[CourseResponse]` | Implemented; shared consumer endpoint |
 | FA1 / Marcel | `GET` | `/api/v1/courses/{course_id}` | `course_id: UUID` | `CourseResponse` | Implemented |
+| FA1 / Marcel | `DELETE` | `/api/v1/courses/{course_id}` | `course_id: UUID`; no body | HTTP `204` / no body | Registered; removes course and its draft assessments; 409 when confirmed assessments or FA2 tasks exist (TIM-245) |
 | FA1 / Marcel | `GET` | `/api/v1/courses/{course_id}/assessments` | `course_id: UUID` | `list[AssessmentResponse]` | Registered; React-integrated in source |
 | FA1 / Marcel | `PUT` | `/api/v1/courses/{course_id}/assessments/{assessment_id}` | UUID path IDs; `SaveAssessmentRequest` | `AssessmentResponse` | Registered; edit persistence fixed; regression and local refresh verified |
 | FA1 / Marcel | `POST` | `/api/v1/courses/{course_id}/assessments/{assessment_id}/confirm` | UUID path IDs; no body | `ConfirmAssessmentResponse` | Registered; creates FA2 task on confirmation |
@@ -98,7 +99,7 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 | FA4 / Zain | `POST` | `/api/v1/resources/feedback` | `FeedbackRequestBody` | `FeedbackResponse` | Implemented; connected to Resource Request page |
 | FA4 / Zain | `GET` | `/api/v1/resources/feedback` | None | `list[FeedbackResponse]` | Implemented; connected to Resource Request page |
 
-**Conditional development-only endpoint - excluded from the 27 above:**
+**Conditional development-only endpoint - excluded from the 28 above:**
 
 | Method | HTTP path | Conditions | Contract and limitations |
 | --- | --- | --- | --- |
@@ -127,6 +128,8 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 | `CourseResponse` | All save fields plus `id: UUID` | Represents a course owned by the authenticated student. |
 
 **Behaviour:** `PUT` creates or updates a course using its path UUID; list/get only return the authenticated student's courses. Access to another student's ID is handled as not found. `frontend/src/pages/AcademicIntake.jsx` calls `listCourses()` and `saveCourse()` via `planningApi.js`.
+
+`DELETE` removes an owned course together with its draft assessments (`CourseService.remove_course`). A course with a confirmed assessment or an FA2 academic task returns `409 Conflict`; another student's or a missing course returns `404`. `AcademicIntake.jsx` exposes this as **Remove Course** (with confirmation) only for courses without confirmed assessments.
 
 ### 3.1a FA1 — Assessment CRUD, confirmation and FA2 task handoff
 
@@ -375,7 +378,7 @@ When running the intended local backend configuration:
 - Swagger UI: `http://localhost:8000/docs`
 - OpenAPI JSON: `http://localhost:8000/openapi.json`
 
-Compare the actual OpenAPI paths, schemas and response codes with this document. Framework documentation routes are not included in the 27 application operations above. The M9.6.9 documentation checkpoint verifies the feature-branch inventory and key acceptance schemas; formal review against merged `develop` remains separate.
+Compare the actual OpenAPI paths, schemas and response codes with this document. Framework documentation routes are not included in the 28 application operations above. The M9.6.9 documentation checkpoint verifies the feature-branch inventory and key acceptance schemas; formal review against merged `develop` remains separate.
 
 ---
 
