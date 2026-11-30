@@ -3,10 +3,11 @@
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
 from app.domain.academic.course import Course
+from app.infrastructure.models.academic_task import AcademicTaskRecord
 from app.infrastructure.models.course import CourseRecord
 
 
@@ -100,3 +101,43 @@ class SqlAlchemyCourseRepository:
         # Persist changes within the caller's transaction.
         # The repository must not commit independently.
         self._session.flush()
+            
+    def delete_for_student(
+        self,
+        student_id: UUID,
+        course_id: UUID,
+) -> None:
+        """Delete only a course owned by the student."""
+
+        record = self._session.scalar(
+            select(CourseRecord).where(
+                CourseRecord.id == course_id,
+                CourseRecord.student_id == student_id,
+            )
+        )
+
+        if record is None:
+            raise LookupError(
+                "Course does not exist or is not owned by the student."
+            )
+
+        self._session.delete(record)
+
+        # Caller owns the transaction; never commit here.
+        self._session.flush()
+
+    def has_planning_tasks(
+        self,
+        student_id: UUID,
+        course_id: UUID,
+    ) -> bool:
+        """Check whether FA2 already schedules work for this course."""
+
+        statement = select(
+            exists().where(
+                AcademicTaskRecord.course_id == course_id,
+                AcademicTaskRecord.student_id == student_id,
+            )
+        )
+
+        return bool(self._session.scalar(statement))
