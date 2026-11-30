@@ -81,6 +81,33 @@ export function saveCourse(courseId, course) {
   return putJson(`/courses/${encodeURIComponent(courseId)}`, course);
 }
 
+
+export async function deleteCourse(courseId) {
+  let response;
+
+  try {
+    response = await fetch(
+      `${API_ROOT}/courses/${encodeURIComponent(courseId)}`,
+      { method: "DELETE" },
+    );
+  } catch {
+    throw new Error(
+      "Cannot reach the TimeWise API. Check that FastAPI is running.",
+    );
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    const detail =
+      typeof data?.detail === "string"
+        ? data.detail
+        : `HTTP ${response.status}`;
+
+    const error = new Error(`Could not remove course: ${detail}`);
+    error.status = response.status;
+    throw error;
+  }
+}
 // Persistent academic tasks
 
 export function listAcademicTasks() {
