@@ -244,10 +244,13 @@ def generate_recovery_proposal(
         for item in result.tasks
     }
 
+    # Reconciliation excludes completed non-generation tasks.
+    # Allocate only work represented by reconciled task balances.
     pending = tuple(
         task.with_remaining_effort(unreserved_by_task[task.id])
         for task in task_items
-        if unreserved_by_task[task.id] > 0
+        if task.id in unreserved_by_task
+        and unreserved_by_task[task.id] > 0
     )
 
     ranked = prioritize_tasks(

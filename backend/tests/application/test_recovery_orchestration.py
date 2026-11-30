@@ -668,3 +668,119 @@ def test_foreign_revision_does_not_load_current_plan_evidence():
 
     assert reports.calls == []
     assert inputs.calls == []
+
+
+# FA2-FIX-01: Completed tasks outside generation evidence.
+
+
+@pytest.mark.parametrize("completed_count", [1, 2])
+def test_completed_task_outside_generation_allows_preview(
+    completed_count,
+):
+    service, ids, _, reports, inputs = scenario()
+
+    original = inputs.snapshot.tasks[0]
+
+    completed = tuple(
+        replace(
+            original,
+            id=uuid4(),
+            title=f"Previously completed task {index + 1}",
+            remaining_effort_minutes=0,
+            due_at=at(24, 8),
+        )
+        for index in range(completed_count)
+    )
+
+    inputs.snapshot.tasks = (original, *completed)
+
+    result = preview(service, ids)
+
+    assert result.status is RecoveryProposalStatus.READY, (
+        result.review_reasons
+    )
+
+    assert result.can_propose_blocks
+    assert result.review_reasons == ()
+    assert result.proposal is not None
+
+    balances = result.proposal.reconciliation.tasks
+
+    assert len(balances) == 1
+    assert balances[0].task_id == original.id
+    assert balances[0].reported_completed_minutes == 25
+    assert balances[0].effective_remaining_minutes == 95
+    assert balances[0].unreserved_minutes == 95
+    assert balances[0].progress_write_required is True
+
+    assert sum(
+        item.duration // timedelta(minutes=1)
+        for item in result.proposal.proposed_blocks
+    ) == 95
+
+    assert all(
+        item.task_id == original.id
+        for item in result.proposal.proposed_blocks
+    )
+
+    # Completed tasks remain part of authoritative evidence.
+    assert result.evidence is not None
+    assert result.evidence.current_inputs.tasks == (
+        original,
+        *completed,
+    )
+
+    # Preview must not mutate current academic records.
+    assert inputs.snapshot.tasks == (original, *completed)
+    assert original.remaining_effort_minutes == 120
+    assert all(item.is_complete for item in completed)
+
+    assert reports.calls == [
+        (ids.student_id, ids.revision_id)
+    ]
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        "duplicate_completed",
+        "missing_historical",
+        "unfinished_extra",
+    ],
+)
+def test_completed_task_recovery_preserves_task_set_guards(
+    condition,
+):
+    service, ids, _, reports, inputs = scenario()
+
+    original = inputs.snapshot.tasks[0]
+
+    completed = replace(
+        original,
+        id=uuid4(),
+        remaining_effort_minutes=0,
+    )
+
+    if condition == "duplicate_completed":
+        tasks = (original, completed, completed)
+    elif condition == "missing_historical":
+        tasks = (completed,)
+    else:
+        unfinished = replace(
+            completed,
+            remaining_effort_minutes=30,
+        )
+        tasks = (original, unfinished)
+
+    inputs.snapshot.tasks = tasks
+
+    result = preview(service, ids)
+
+    assert result.status is RecoveryProposalStatus.NEEDS_REVIEW
+    assert result.review_reasons == (
+        "current_tasks_differ_from_historical_generation",
+    )
+
+    assert not result.can_propose_blocks
+    assert result.proposal is None
+    assert reports.calls == []

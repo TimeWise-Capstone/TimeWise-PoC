@@ -161,7 +161,9 @@ def read_immutable_state(engine):
         }
 
 
-def cleanup_fixture(engine, student, other, course, task, plan):
+def cleanup_fixture(
+    engine, student, other, course, task, plan, *, extra_tasks=()
+):
     """Remove only the generated test fixture's UUID-scoped rows."""
 
     revisions = select(StudyPlanRevisionRecord.id).where(
@@ -207,7 +209,7 @@ def cleanup_fixture(engine, student, other, course, task, plan):
 
         connection.execute(
             delete(AcademicTaskRecord).where(
-                AcademicTaskRecord.id == task
+                AcademicTaskRecord.id.in_((task, *extra_tasks))
             )
         )
 
@@ -1527,7 +1529,10 @@ def test_authenticated_reporting_and_recovery_on_postgresql(
 
 @pytest.mark.parametrize(
     "scenario",
-    ["ready", "partial", "concurrent", "rollback"],
+    [
+        "ready", "partial", "concurrent", "rollback",
+        "completed_extra",
+    ],
 )
 def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
     """Exercise real authenticated acceptance and committed PostgreSQL state."""
@@ -1558,6 +1563,10 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
 
         student, other, course, task, plan = (
             uuid4() for _ in range(5)
+        )
+
+        extra_task = (
+            uuid4() if scenario == "completed_extra" else None
         )
 
         past_window = uuid4()
@@ -1675,6 +1684,21 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
                         ),
                     )
 
+                    if extra_task is not None:
+                        writer.save_task_for_student(
+                            student,
+                            AcademicTask(
+                                id=extra_task,
+                                course_id=course,
+                                title="Previously completed academic work",
+                                due_at=now - timedelta(days=1),
+                                weight_percent=Decimal("20"),
+                                estimated_effort_minutes=60,
+                                remaining_effort_minutes=0,
+                                difficulty=2,
+                            ),
+                        )
+
                     for identifier, start, end in (
                         (
                             past_window,
@@ -1716,6 +1740,26 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
 
                 assert generated["total_scheduled_minutes"] == 180
                 assert len(generated["blocks"]) == 3
+
+                if extra_task is not None:
+                    assert {
+                        item["task_id"]
+                        for item in generated["allocations"]
+                    } == {str(task)}
+
+                    assert {
+                        item["task_id"]
+                        for item in generated["priorities"]
+                    } == {str(task)}
+
+                    assert {
+                        item["task_id"]
+                        for item in generated["blocks"]
+                    } == {str(task)}
+
+                    print(
+                        "PASS: Generation excluded completed task."
+                    )
 
                 blocks = sorted(
                     generated["blocks"],
@@ -1804,6 +1848,112 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
                     "proposal_token": preview["proposal_token"],
                     "confirmed": True,
                 }
+
+                if extra_task is not None:
+                    tasks_response = client.get(
+                        "/api/v1/scheduling-inputs/tasks",
+                        headers=headers,
+                    )
+
+                    assert tasks_response.status_code == 200
+
+                    completed_record = next(
+                        item for item in tasks_response.json()
+                        if item["id"] == str(extra_task)
+                    )
+
+                    assert completed_record[
+                        "remaining_effort_minutes"
+                    ] == 0
+
+                    payload = {
+                        key: value
+                        for key, value in completed_record.items()
+                        if key != "id"
+                    }
+
+                    task_path = (
+                        "/api/v1/scheduling-inputs/tasks/"
+                        f"{extra_task}"
+                    )
+
+                    def save_extra():
+                        saved = client.put(
+                            task_path,
+                            headers=headers,
+                            json=payload,
+                        )
+                        assert saved.status_code == 200
+
+                    # Completed task metadata remains part of
+                    # authoritative signed freshness evidence.
+                    payload["title"] = "Edited completed academic work"
+                    save_extra()
+
+                    changed_state = full_state()
+
+                    stale = client.post(
+                        accept_path,
+                        headers=headers,
+                        json=body,
+                    )
+
+                    assert stale.status_code == 409
+                    assert full_state() == changed_state
+
+                    print(
+                        "PASS: Changed completed evidence "
+                        "invalidated the signed proposal."
+                    )
+
+                    # Reopened work must not be silently ignored.
+                    payload["remaining_effort_minutes"] = 30
+                    save_extra()
+
+                    reopened_state = full_state()
+
+                    blocked = client.post(
+                        f"/api/v1/planning/revisions/{source}"
+                        "/recovery/preview",
+                        headers=headers,
+                        json={
+                            "evaluated_at": clock["now"].isoformat(),
+                            "for_acceptance": True,
+                        },
+                    )
+
+                    assert blocked.status_code == 200
+
+                    review = blocked.json()
+
+                    assert review["status"] == "needs_review"
+                    assert review["can_propose_blocks"] is False
+                    assert review["proposal_token"] is None
+                    assert review["review_reasons"] == [
+                        "current_tasks_differ_from_historical_generation"
+                    ]
+
+                    assert full_state() == reopened_state
+
+                    print(
+                        "PASS: Reopened extra task requires review."
+                    )
+
+                    # Restore completion in the isolated fixture.
+                    payload["remaining_effort_minutes"] = 0
+                    save_extra()
+
+                    preview = signed_preview(client, source, "ready")
+
+                    assert {
+                        item["task_id"]
+                        for item in preview["task_balances"]
+                    } == {str(task)}
+
+                    body = {
+                        "proposal_token": preview["proposal_token"],
+                        "confirmed": True,
+                    }
 
                 before = full_state()
 
@@ -1938,6 +2088,24 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
                 # Check committed data through fresh SQL connections.
                 after = full_state()
 
+                if extra_task is not None:
+                    def completed_rows(state):
+                        return [
+                            row for row in state["academic_tasks"]
+                            if str(row["id"]) == str(extra_task)
+                        ]
+
+                    assert len(completed_rows(before)) == 1
+                    assert completed_rows(after) == completed_rows(before)
+                    assert completed_rows(after)[0][
+                        "remaining_effort_minutes"
+                    ] == 0
+
+                    print(
+                        "PASS: Accepted recovery preserved "
+                        "the completed academic record."
+                    )
+
                 assert len(after["study_plan_revisions"]) == 2
 
                 assert after["study_session_reports"] == (
@@ -2006,7 +2174,7 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
                     "the accepted PostgreSQL revision."
                 )
 
-                if scenario == "ready":
+                if scenario in {"ready", "completed_extra"}:
                     # The first retained session now ends.
                     retained = protected[0]
 
@@ -2112,6 +2280,22 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
 
                     final_state = full_state()
 
+                    if extra_task is not None:
+                        assert (
+                            completed_rows(final_state)
+                            == completed_rows(before)
+                        )
+
+                        assert {
+                            item["task_id"]
+                            for item in second_result["plan"]["allocations"]
+                        } == {str(task)}
+
+                        print(
+                            "PASS: Repeated recovery preserved "
+                            "the completed academic record."
+                        )
+
                     assert len(
                         final_state["study_plan_revisions"]
                     ) == 3
@@ -2128,7 +2312,10 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
 
         finally:
             cleanup_fixture(
-                engine, student, other, course, task, plan
+                engine, student, other, course, task, plan,
+                extra_tasks=(
+                    () if extra_task is None else (extra_task,)
+                ),
             )
 
             assert_isolated(engine)
