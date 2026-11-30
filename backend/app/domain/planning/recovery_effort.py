@@ -92,7 +92,19 @@ def reconcile_recovery_effort(
     if len(set(allocation_ids)) != len(allocation_ids):
         raise ValueError("Duplicate generation allocations")
 
-    if set(task_ids) != set(allocation_ids):
+    # Check duplicates above using the complete input set.
+    # Ignore only completed tasks absent from this generation.
+    historical_task_ids = set(allocation_ids)
+
+    task_list = tuple(
+        item
+        for item in task_list
+        if item.id in historical_task_ids or not item.is_complete
+    )
+
+    task_ids = [item.id for item in task_list]
+
+    if set(task_ids) != historical_task_ids:
         raise ValueError(
             "Tasks differ from the saved generation snapshot"
         )

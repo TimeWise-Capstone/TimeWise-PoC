@@ -309,9 +309,18 @@ class ReadOnlyRecoveryOrchestrationService:
             for allocation in evidence.allocations
         }
 
+        # Completed records outside this generation do not
+        # represent outstanding scheduling work. Historical tasks
+        # remain relevant even if their stored effort is now zero.
+        relevant_task_ids = {
+            task.id
+            for task in current.tasks
+            if task.id in historical_task_ids or not task.is_complete
+        }
+
         if (
             len(task_ids) != len(set(task_ids))
-            or set(task_ids) != historical_task_ids
+            or relevant_task_ids != historical_task_ids
         ):
             return self._needs_review(
                 historical,

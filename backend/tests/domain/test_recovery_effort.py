@@ -341,3 +341,101 @@ def test_future_block_after_changed_deadline_requires_review():
         == "reserved_block_exceeds_task_deadline"
     )
     assert not result.ready_for_proposal
+
+
+# FA2-FIX-01: Exclude completed non-generation tasks only.
+
+
+@pytest.mark.parametrize("completed_count", [1, 2])
+def test_completed_task_outside_generation_preserves_balance(
+    completed_count,
+):
+    original = task()
+
+    completed = tuple(
+        task(
+            0,
+            task_id=UUID(int=50 + index),
+        )
+        for index in range(completed_count)
+    )
+
+    past = block(10, 8, 9)
+    future = block(11, 13, 14)
+
+    reports = (
+        report(
+            past,
+            StudySessionOutcome.PARTIALLY_COMPLETED,
+            25,
+        ),
+    )
+
+    control = run(
+        (past, future),
+        reports=reports,
+        tasks=(original,),
+    )
+
+    result = run(
+        (past, future),
+        reports=reports,
+        tasks=(original, *completed),
+    )
+
+    # Extra completed records must not affect recovery.
+    assert result == control
+    assert result.ready_for_proposal
+
+    assert len(result.tasks) == 1
+
+    balance = result.tasks[0]
+
+    assert balance.task_id == TASK
+    assert balance.generated_remaining_minutes == 180
+    assert balance.reported_completed_minutes == 25
+    assert balance.effective_remaining_minutes == 155
+    assert balance.reserved_minutes == 60
+    assert balance.unreserved_minutes == 95
+
+    assert original.remaining_effort_minutes == 180
+    assert all(item.is_complete for item in completed)
+
+
+def test_completed_tasks_outside_empty_generation_are_ignored():
+    completed = (
+        task(0, task_id=UUID(int=50)),
+        task(0, task_id=UUID(int=51)),
+    )
+
+    result = run(
+        (),
+        tasks=completed,
+        allocations=(),
+    )
+
+    assert result.tasks == ()
+    assert result.ready_for_proposal
+
+
+def test_historical_task_completion_requires_valid_progress():
+    past = block(10, 8, 9)
+
+    result = run(
+        (past,),
+        reports=(
+            report(
+                past,
+                StudySessionOutcome.PARTIALLY_COMPLETED,
+                25,
+            ),
+        ),
+        tasks=(task(0),),
+    )
+
+    assert len(result.tasks) == 1
+    assert result.tasks[0].task_id == TASK
+    assert result.tasks[0].review_reason == (
+        "stored_task_effort_requires_review"
+    )
+    assert not result.ready_for_proposal
