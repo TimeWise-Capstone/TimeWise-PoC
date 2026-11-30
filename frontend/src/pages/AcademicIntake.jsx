@@ -6,6 +6,7 @@ import {
   saveAssessment as persistAssessment,
   confirmAssessment,
   deleteAssessment,
+  deleteCourse,
 } from "../services/planningApi.js";
 import "./AcademicIntake.css";
 
@@ -38,8 +39,10 @@ export default function AcademicIntake() {
   const [assessmentCourseId, setAssessmentCourseId] = useState(null);
   const [selectedAssessment, setSelectedAssessment] = useState(null);
   const [editingAssessment, setEditingAssessment] = useState(null);
-    const [isSavingAssessment, setIsSavingAssessment] = useState(false);
+  const [isSavingAssessment, setIsSavingAssessment] = useState(false);
   const [assessmentError, setAssessmentError] = useState("");
+  const [removingCourseId, setRemovingCourseId] = useState(null);
+  const [courseRemoveError, setCourseRemoveError] = useState("");
   
   useEffect(() => {
     let active = true;
@@ -187,6 +190,35 @@ export default function AcademicIntake() {
     }
   }
   
+  async function removeCourse(course) {
+    if (removingCourseId) return;
+
+    const drafts = course.assessments.length;
+    const message =
+      drafts > 0
+        ? `Remove ${course.code}? Its ${drafts} draft ${
+            drafts === 1 ? "assessment" : "assessments"
+          } will also be removed.`
+        : `Remove ${course.code}?`;
+
+    if (!window.confirm(message)) return;
+
+    setCourseRemoveError("");
+    setRemovingCourseId(course.id);
+
+    try {
+      await deleteCourse(course.id);
+      setCourses((current) => current.filter((c) => c.id !== course.id));
+    } catch (error) {
+      setCourseRemoveError(
+        error instanceof Error ? error.message : "Could not remove course."
+      );
+    } finally {
+      setRemovingCourseId(null);
+    }
+  }
+
+
   if (showUpload) {
     
   return (
@@ -589,6 +621,9 @@ export default function AcademicIntake() {
           </button>
         </div>
       )}
+      {courseRemoveError && (
+        <p role="alert" className="muted">{courseRemoveError}</p>
+      )}
       {!isLoadingCourses && !courseLoadError && courses.length === 0 && (
         <p className="muted">No courses saved yet. Select Add Course to get started.</p>
       )}
@@ -604,19 +639,33 @@ export default function AcademicIntake() {
                 {course.code} — {course.name}
               </h2>
 
-              <button
-                className="btn"
-                type="button"
-                onClick={() => {
-                  draftCourseId.current = null;
-                  setCourseSaveError("");
-                  setEditingCourse(course);
-                  setShowForm(true);
-                }}
-              >
-                Edit Course
-              </button>
+              <div className="ai-course-actions">
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => {
+                    draftCourseId.current = null;
+                    setCourseSaveError("");
+                    setEditingCourse(course);
+                    setShowForm(true);
+                  }}
+                >
+                  Edit Course
+                </button>
+
+                {!course.assessments.some((a) => a.confirmed) && (
+                  <button
+                    className="btn"
+                    type="button"
+                    disabled={removingCourseId === course.id}
+                    onClick={() => removeCourse(course)}
+                  >
+                    {removingCourseId === course.id ? "Removing..." : "Remove Course"}
+                  </button>
+                )}
+              </div>
             </div>
+
 
             <p className="muted">{course.term}</p>
             <p>

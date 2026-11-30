@@ -68,3 +68,9 @@
   gap: 12px;
   flex-wrap: wrap;
 }
+
+.ai-course-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

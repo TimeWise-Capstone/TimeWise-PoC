@@ -12,6 +12,8 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import SessionTransactionOrigin
 
 from app.api.v1 import courses
+from app.application.intake.assessment_service import CourseNotFound
+from app.application.intake.course_service import CourseHasPlanningData
 from app.domain.academic.course import Course
 from app.infrastructure.models.course import CourseRecord
 from app.infrastructure.models.student import StudentRecord
@@ -70,6 +72,7 @@ def api(monkeypatch):
         ("GET", "/api/v1/courses"),
         ("GET", PATH),
         ("PUT", PATH),
+        ("DELETE", PATH),
     ],
 )
 @pytest.mark.parametrize(
@@ -436,3 +439,71 @@ def test_course_reads_do_not_acquire_write_lock(
             STUDENT,
             COURSE_ID,
         )
+
+
+
+def _fake_course_service(monkeypatch, error=None):
+    """Replace CourseService so the router can be tested on its own."""
+
+    calls = {}
+
+    class FakeCourseService:
+        def __init__(self, courses_repository, assessments_repository):
+            calls["created"] = True
+
+        def remove_course(self, student_id, course_id):
+            calls["args"] = (student_id, course_id)
+            if error is not None:
+                raise error
+            return 0
+
+    monkeypatch.setattr(courses, "CourseService", FakeCourseService)
+    return calls
+
+
+def test_delete_removes_course_for_authenticated_student(
+    api, monkeypatch
+):
+    client, session = api
+    calls = _fake_course_service(monkeypatch)
+
+    response = client.delete(PATH, headers=HEADERS)
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert calls["args"] == (STUDENT, COURSE_ID)
+    session.begin.assert_called_once()
+
+
+def test_delete_hides_other_students_course(api, monkeypatch):
+    client, _ = api
+    _fake_course_service(monkeypatch, CourseNotFound("Course not found"))
+
+    response = client.delete(PATH, headers=HEADERS)
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Course not found."
+
+
+def test_delete_rejects_course_used_by_study_plan(api, monkeypatch):
+    client, _ = api
+    _fake_course_service(
+        monkeypatch, CourseHasPlanningData("in plan")
+    )
+
+    response = client.delete(PATH, headers=HEADERS)
+
+    assert response.status_code == 409
+    assert "cannot be removed" in response.json()["detail"]
+
+
+def test_delete_requires_existing_student(api, monkeypatch):
+    client, session = api
+    session.scalar.return_value = None
+    calls = _fake_course_service(monkeypatch)
+
+    response = client.delete(PATH, headers=HEADERS)
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Student record not found."
+    assert "args" not in calls
