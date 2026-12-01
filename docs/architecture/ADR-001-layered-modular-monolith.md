@@ -19,7 +19,7 @@ One deployable FastAPI backend containing FA1–FA4 feature modules, one React/V
 | UI | Views, forms, display states, API invocation | `frontend/src/` | Direct SQL/database access, authoritative scheduling scores |
 | Application Logic | Thin FastAPI controllers, authentication/authorization, validation, orchestration, transaction boundaries | `backend/app/api/` and `backend/app/modules/*/service.py` | Hidden hard-coded academic decisions in routers |
 | Domain | Assessment rules, deterministic priority policy, scheduling/recovery constraints, ranking policy | `backend/app/domain/` and pure feature engines | Importing FastAPI, SQLAlchemy, network clients or AWS SDKs |
-| Infrastructure | SQLAlchemy repositories, DB sessions, migrations, resource catalogue adapters, future S3/Cognito adapters | `backend/app/infrastructure/` | Owning business priority rules |
+| Infrastructure | SQLAlchemy repositories, DB sessions, migrations, resource catalogue adapters, future S3 adapters and Auth0 tenant configuration | `backend/app/infrastructure/` | Owning business priority rules |
 
 **API boundary:** Routes and Pydantic request/response schemas belong to Application Logic. They are separated as code packages, **not a fifth top-level UML layer**. Storage adapters implement interfaces required by application/domain services; actual source dependencies can point inward even where runtime calls go outward.
 
@@ -32,7 +32,7 @@ One deployable FastAPI backend containing FA1–FA4 feature modules, one React/V
 - Only **student-confirmed** assessments are eligible for FA2; manual entry remains first-class and extraction is optional.
 - FA2 deterministic scores must be explainable and testable independently of HTTP/database dependencies.
 - Study blocks must respect availability, commitments and academic due dates; report capacity shortfalls instead of silently inventing time.
-- User scoping must derive from validated identity (never trust client-supplied user IDs). Dev-auth is never represented as Cognito authentication.
+- User scoping must derive from validated identity (never trust client-supplied user IDs). Dev-auth is never represented as Auth0 authentication.
 - FA4 lexical retrieval is a valid initial service but does **not** satisfy the longer-term ML/semantic requirement; future embedding evaluation remains planned.
 - The UI stays monochrome, paper-like and accessible; backend work should not cause visual redesign.
 
