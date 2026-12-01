@@ -156,6 +156,68 @@ def get_plan_adherence(
     )
 
 
+HEATMAP_WINDOW_DAYS = 14
+
+
+class HeatmapDayPoint(BaseModel):
+    day: date
+    scheduled_minutes: int
+    actual_minutes: int
+
+
+class ActivityHeatmapResponse(BaseModel):
+    window_days: int
+    days: list[HeatmapDayPoint]
+
+
+@router.get("/activity-heatmap", response_model=ActivityHeatmapResponse)
+def get_activity_heatmap(
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> ActivityHeatmapResponse:
+    """Per-day scheduled minutes and actual (reconciled) consumption."""
+    today = datetime.now(timezone.utc).date()
+    window_start = today - timedelta(days=HEATMAP_WINDOW_DAYS - 1)
+    window_start_dt = datetime.combine(
+        window_start, datetime.min.time(), tzinfo=timezone.utc
+    )
+
+    scheduled_rows = session.execute(
+        select(
+            StudyBlockRecord.start_at,
+            StudyBlockRecord.end_at,
+        ).where(
+            StudyBlockRecord.student_id == student_id,
+            StudyBlockRecord.end_at > window_start_dt,
+        )
+    ).all()
+
+    scheduled_by_day: dict[date, int] = {}
+    actual_by_day: dict[date, int] = {}
+    for start_at, end_at in scheduled_rows:
+        day = start_at.date()
+        minutes = int((end_at - start_at).total_seconds() // 60)
+        scheduled_by_day[day] = scheduled_by_day.get(day, 0) + minutes
+        if end_at <= datetime.now(timezone.utc):
+            actual_by_day[day] = actual_by_day.get(day, 0) + minutes
+
+    days = []
+    for offset in range(HEATMAP_WINDOW_DAYS):
+        day = window_start + timedelta(days=offset)
+        days.append(
+            HeatmapDayPoint(
+                day=day,
+                scheduled_minutes=scheduled_by_day.get(day, 0),
+                actual_minutes=actual_by_day.get(day, 0),
+            )
+        )
+
+    return ActivityHeatmapResponse(
+        window_days=HEATMAP_WINDOW_DAYS,
+        days=days,
+    )
+
+
 STREAK_WINDOW_DAYS = 30
 
 
