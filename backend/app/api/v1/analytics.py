@@ -78,6 +78,90 @@ class AnalyticsAvailabilityResponse(BaseModel):
     has_latest_plan: bool
 
 
+class PlanAdherenceResponse(BaseModel):
+    scheduled_minutes: int
+    consumed_minutes: int
+    adherence_ratio: float
+    completed_tasks: int
+    total_tasks: int
+
+
+class StudyStreakResponse(BaseModel):
+    current_day_streak: int
+    longest_day_streak: int
+    streak_window_days: int
+
+
+@router.get("/plan-adherence", response_model=PlanAdherenceResponse)
+def get_plan_adherence(
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> PlanAdherenceResponse:
+    """How much of the scheduled workload FA2 has reconciled as consumed."""
+    tasks = load_task_snapshots(session, student_id)
+    total_tasks = len(tasks)
+    completed_tasks = sum(1 for t in tasks if t.remaining_effort_minutes == 0)
+    consumed = sum(consumed_minutes(t) for t in tasks)
+
+    scheduled_rows = session.execute(
+        select(StudyBlockRecord.start_at, StudyBlockRecord.end_at).where(
+            StudyBlockRecord.student_id == student_id
+        )
+    ).all()
+    scheduled = 0
+    for start_at, end_at in scheduled_rows:
+        scheduled += int((end_at - start_at).total_seconds() // 60)
+
+    ratio = 0.0 if scheduled == 0 else min(1.0, consumed / scheduled)
+
+    return PlanAdherenceResponse(
+        scheduled_minutes=scheduled,
+        consumed_minutes=consumed,
+        adherence_ratio=round(ratio, 4),
+        completed_tasks=completed_tasks,
+        total_tasks=total_tasks,
+    )
+
+
+STREAK_WINDOW_DAYS = 30
+
+
+@router.get("/study-streak", response_model=StudyStreakResponse)
+def get_study_streak(
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> StudyStreakResponse:
+    """Days (in the window) with at least one scheduled study block."""
+    today = datetime.now(timezone.utc).date()
+    window_start = today - timedelta(days=STREAK_WINDOW_DAYS - 1)
+
+    rows = session.execute(
+        select(StudyBlockRecord.start_at).where(
+            StudyBlockRecord.student_id == student_id,
+            StudyBlockRecord.start_at >= datetime.combine(
+                window_start, datetime.min.time(), tzinfo=timezone.utc
+            ),
+        )
+    ).all()
+    active_days: set[date] = {row[0].date() for row in rows}
+
+    longest = 0
+    current = 0
+    for offset in range(STREAK_WINDOW_DAYS):
+        day = window_start + timedelta(days=offset)
+        if day in active_days:
+            current += 1
+            longest = max(longest, current)
+        else:
+            current = 0
+
+    return StudyStreakResponse(
+        current_day_streak=current,
+        longest_day_streak=longest,
+        streak_window_days=STREAK_WINDOW_DAYS,
+    )
+
+
 @router.get("/availability", response_model=AnalyticsAvailabilityResponse)
 def get_analytics_availability(
     student_id: Annotated[UUID, Depends(get_current_student_id)],
