@@ -6,6 +6,17 @@ import { test, expect } from "@playwright/test";
 
 test.use({ timezoneId: "America/Toronto", locale: "en-US" });
 
+async function seedAuthSession(page) {
+  await page.addInitScript(() => {
+    const oneHour = 60 * 60 * 1000;
+    sessionStorage.setItem("timewise.auth.access_token", "test-access-token");
+    sessionStorage.setItem(
+      "timewise.auth.expires_at",
+      String(Date.now() + oneHour),
+    );
+  });
+}
+
 const adherence = {
   scheduled_minutes: 360,
   consumed_minutes: 240,
@@ -76,6 +87,7 @@ async function stubAnalyticsApi(page) {
 }
 
 test("dashboard shows adherence, streak and actual study time", async ({ page }) => {
+  await seedAuthSession(page);
   await stubAnalyticsApi(page);
   await page.goto("/#/analytics");
 
@@ -91,6 +103,7 @@ test("dashboard shows adherence, streak and actual study time", async ({ page })
 });
 
 test("adaptive recovery notice appears when plan is stale", async ({ page }) => {
+  await seedAuthSession(page);
   await stubAnalyticsApi(page);
   await page.goto("/#/analytics");
 
@@ -100,6 +113,7 @@ test("adaptive recovery notice appears when plan is stale", async ({ page }) => 
 });
 
 test("reminder preferences load and save to the backend", async ({ page }) => {
+  await seedAuthSession(page);
   await stubAnalyticsApi(page);
   await page.goto("/#/analytics");
 
