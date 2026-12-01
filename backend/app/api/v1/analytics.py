@@ -220,13 +220,18 @@ def get_activity_heatmap(
         )
     ).all()
 
+    now_utc = datetime.now(timezone.utc)
     scheduled_by_day: dict[date, int] = {}
     actual_by_day: dict[date, int] = {}
     for start_at, end_at in scheduled_rows:
+        if end_at.tzinfo is None:
+            end_at = end_at.replace(tzinfo=timezone.utc)
+        if start_at.tzinfo is None:
+            start_at = start_at.replace(tzinfo=timezone.utc)
         day = start_at.date()
         minutes = int((end_at - start_at).total_seconds() // 60)
         scheduled_by_day[day] = scheduled_by_day.get(day, 0) + minutes
-        if end_at <= datetime.now(timezone.utc):
+        if end_at <= now_utc:
             actual_by_day[day] = actual_by_day.get(day, 0) + minutes
 
     days = []
