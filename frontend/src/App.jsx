@@ -5,10 +5,16 @@ import Dashboard from './pages/Dashboard.jsx';
 import TaskPriority from './pages/TaskPriority.jsx';
 import AcademicIntake from './pages/AcademicIntake.jsx';
 import ResourceRequest from './pages/ResourceRequest.jsx';
+import Login from './pages/Login.jsx';
+import Logout from './pages/Logout.jsx';
+import AuthCallback from './pages/AuthCallback.jsx';
 
 export default function App() {
   return (
     <Routes>
+      <Route path="login" element={<Login />} />
+      <Route path="logout" element={<Logout />} />
+      <Route path="auth/callback" element={<AuthCallback />} />
       <Route element={<Layout />}>
         <Route index element={<MainDashboard />} />
         <Route path="courses" element={<AcademicIntake />} />
