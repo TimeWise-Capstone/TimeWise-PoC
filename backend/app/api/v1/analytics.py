@@ -78,6 +78,39 @@ class AnalyticsAvailabilityResponse(BaseModel):
     has_latest_plan: bool
 
 
+class StudyTimeSummaryResponse(BaseModel):
+    planned_total_minutes: int
+    actual_total_minutes: int
+    remaining_total_minutes: int
+    on_track: bool
+
+
+@router.get("/study-time-summary", response_model=StudyTimeSummaryResponse)
+def get_study_time_summary(
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> StudyTimeSummaryResponse:
+    """Actual study time (FA2-reconciled) versus original estimates."""
+    tasks = load_task_snapshots(session, student_id)
+    planned = sum(t.estimated_effort_minutes for t in tasks)
+    remaining = sum(t.remaining_effort_minutes for t in tasks)
+    actual = sum(consumed_minutes(t) for t in tasks)
+
+    now = datetime.now(timezone.utc)
+    future_tasks = [t for t in tasks if t.due_at > now]
+    on_track = all(
+        t.remaining_effort_minutes <= t.estimated_effort_minutes
+        for t in future_tasks
+    )
+
+    return StudyTimeSummaryResponse(
+        planned_total_minutes=planned,
+        actual_total_minutes=actual,
+        remaining_total_minutes=remaining,
+        on_track=on_track,
+    )
+
+
 class PlanAdherenceResponse(BaseModel):
     scheduled_minutes: int
     consumed_minutes: int
