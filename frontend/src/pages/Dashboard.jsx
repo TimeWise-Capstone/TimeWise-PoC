@@ -5,6 +5,11 @@ import {
     listAcademicTasks,
     getLatestPersistentStudyPlan,
 } from '../services/planningApi';
+import {
+    getPlanAdherence,
+    getStudyStreak,
+    getStudyTimeSummary,
+} from '../services/analyticsApi';
 
 // FA3 — Student Experience & Analytics (Rowan McFaul).
 // Every figure on this page is derived from persisted TimeWise data:
@@ -431,10 +436,36 @@ export default function Dashboard() {
     const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'reminders' | 'heatmap'
     const [reloadKey, setReloadKey] = useState(0);
     const { data, derived, now } = useFa3Dashboard(reloadKey);
+    const [analytics, setAnalytics] = useState({ status: 'loading' });
 
     // Reminder settings are a local preview only; nothing is saved or sent.
     const [leadTime, setLeadTime] = useState('15');
     const [channels, setChannels] = useState({ banner: false, email: false, push: false });
+
+    useEffect(() => {
+        let cancelled = false;
+        Promise.all([
+            getPlanAdherence(),
+            getStudyStreak(),
+            getStudyTimeSummary(),
+        ])
+            .then(([adherence, streak, timeSummary]) => {
+                if (cancelled) return;
+                setAnalytics({
+                    status: 'ready',
+                    adherence,
+                    streak,
+                    timeSummary,
+                });
+            })
+            .catch((err) => {
+                if (cancelled) return;
+                setAnalytics({ status: 'error', message: err.message });
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [reloadKey]);
 
     if (data.status === 'loading') {
         return (
@@ -522,6 +553,57 @@ export default function Dashboard() {
                         <div className="stat">
                             <div className="stat-label">Scheduled Today</div>
                             <div className="stat-value">{hasPlan ? formatMinutes(scheduledTodayMinutes) : UNAVAILABLE}</div>
+                        </div>
+                    </section>
+
+                    <div className="section-title">Progress</div>
+                    <section className="stats" aria-label="Study progress">
+                        <div className="stat">
+                            <div className="stat-label">Actual vs Planned</div>
+                            <div className="stat-value">
+                                {analytics.status === 'ready'
+                                    ? `${formatMinutes(analytics.timeSummary.actual_total_minutes)} / ${formatMinutes(analytics.timeSummary.planned_total_minutes)}`
+                                    : UNAVAILABLE}
+                            </div>
+                            {analytics.status === 'ready' && (
+                                <div className="task-meta">
+                                    {analytics.timeSummary.on_track ? 'On track' : 'Behind estimated effort'}
+                                </div>
+                            )}
+                        </div>
+                        <div className="stat">
+                            <div className="stat-label">Plan Adherence</div>
+                            <div className="stat-value">
+                                {analytics.status === 'ready'
+                                    ? `${Math.round(analytics.adherence.adherence_ratio * 100)}%`
+                                    : UNAVAILABLE}
+                            </div>
+                            {analytics.status === 'ready' && (
+                                <div className="task-meta">
+                                    {analytics.adherence.completed_tasks} / {analytics.adherence.total_tasks} tasks complete
+                                </div>
+                            )}
+                        </div>
+                        <div className="stat">
+                            <div className="stat-label">Current Streak</div>
+                            <div className="stat-value">
+                                {analytics.status === 'ready'
+                                    ? `${analytics.streak.current_day_streak}d`
+                                    : UNAVAILABLE}
+                            </div>
+                            {analytics.status === 'ready' && (
+                                <div className="task-meta">
+                                    Longest: {analytics.streak.longest_day_streak}d in last {analytics.streak.streak_window_days}
+                                </div>
+                            )}
+                        </div>
+                        <div className="stat">
+                            <div className="stat-label">Remaining Effort</div>
+                            <div className="stat-value">
+                                {analytics.status === 'ready'
+                                    ? formatMinutes(analytics.timeSummary.remaining_total_minutes)
+                                    : UNAVAILABLE}
+                            </div>
                         </div>
                     </section>
 
