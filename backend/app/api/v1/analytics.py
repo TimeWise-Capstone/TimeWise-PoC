@@ -156,6 +156,34 @@ def get_plan_adherence(
     )
 
 
+class RecoveryNoticeResponse(BaseModel):
+    plan_generated_at: datetime | None
+    has_reconciled_effort: bool
+    plan_is_stale: bool
+
+
+@router.get("/recovery-notice", response_model=RecoveryNoticeResponse)
+def get_recovery_notice(
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> RecoveryNoticeResponse:
+    """Flag when the latest plan predates any FA2 remaining-effort reconciliation."""
+    plan = session.scalar(
+        select(StudyPlanRecord)
+        .where(StudyPlanRecord.student_id == student_id)
+        .order_by(StudyPlanRecord.last_generated_at.desc())
+        .limit(1)
+    )
+    tasks = load_task_snapshots(session, student_id)
+    has_reconciled = any(consumed_minutes(t) > 0 for t in tasks)
+    is_stale = bool(plan and has_reconciled)
+    return RecoveryNoticeResponse(
+        plan_generated_at=plan.last_generated_at if plan else None,
+        has_reconciled_effort=has_reconciled,
+        plan_is_stale=is_stale,
+    )
+
+
 HEATMAP_WINDOW_DAYS = 14
 
 

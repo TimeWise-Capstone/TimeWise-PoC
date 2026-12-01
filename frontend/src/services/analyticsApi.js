@@ -64,6 +64,10 @@ export function getActivityHeatmap() {
   return requestJson("/activity-heatmap");
 }
 
+export function getRecoveryNotice() {
+  return requestJson("/recovery-notice");
+}
+
 export function getReminderPreferences() {
   return requestJson("/reminder-preferences");
 }

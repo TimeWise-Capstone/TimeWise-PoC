@@ -11,6 +11,7 @@ import {
     getStudyTimeSummary,
     getReminderPreferences,
     saveReminderPreferences,
+    getRecoveryNotice,
 } from '../services/analyticsApi';
 
 // FA3 — Student Experience & Analytics (Rowan McFaul).
@@ -439,6 +440,7 @@ export default function Dashboard() {
     const [reloadKey, setReloadKey] = useState(0);
     const { data, derived, now } = useFa3Dashboard(reloadKey);
     const [analytics, setAnalytics] = useState({ status: 'loading' });
+    const [recovery, setRecovery] = useState(null);
 
     const [leadTime, setLeadTime] = useState('15');
     const [channels, setChannels] = useState({ banner: false, email: false, push: false });
@@ -492,8 +494,9 @@ export default function Dashboard() {
             getPlanAdherence(),
             getStudyStreak(),
             getStudyTimeSummary(),
+            getRecoveryNotice(),
         ])
-            .then(([adherence, streak, timeSummary]) => {
+            .then(([adherence, streak, timeSummary, recoveryNotice]) => {
                 if (cancelled) return;
                 setAnalytics({
                     status: 'ready',
@@ -501,6 +504,7 @@ export default function Dashboard() {
                     streak,
                     timeSummary,
                 });
+                setRecovery(recoveryNotice);
             })
             .catch((err) => {
                 if (cancelled) return;
@@ -574,6 +578,12 @@ export default function Dashboard() {
                     </div>
 
                     {planNotices}
+
+                    {recovery && recovery.plan_is_stale && (
+                        <div role="status" style={noticeStyle}>
+                            Your study plan was generated on {formatDateTime(parseDate(recovery.plan_generated_at))} and FA2 has since reconciled remaining effort on your tasks. Regenerate your study plan from the Study Plan view to pick up the recovered schedule.
+                        </div>
+                    )}
 
                     <div className="section-title">Academic Overview</div>
                     <section className="stats" aria-label="Academic overview">
