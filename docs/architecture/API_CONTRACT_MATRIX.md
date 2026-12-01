@@ -66,7 +66,7 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 
 ## 2. Registered HTTP endpoint inventory
 
-**Always-registered application routes: 28** (8 FA1 + 16 FA2 + 3 FA4 + 1 shared health). Seven M9 operations extend the original November 17 inventory of 20. Framework documentation URLs and the conditional demonstration operation are excluded.
+**Always-registered application routes: 29** (9 FA1 + 16 FA2 + 3 FA4 + 1 shared health). Seven M9 operations extend the original November 17 inventory of 20. Framework documentation URLs and the conditional demonstration operation are excluded.
 
 | FA / owner | Method | HTTP path | Request model / input | Response model | Source-visible status |
 | --- | --- | --- | --- | --- | --- |
@@ -75,6 +75,7 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 | FA1 / Marcel | `GET` | `/api/v1/courses` | None | `list[CourseResponse]` | Implemented; shared consumer endpoint |
 | FA1 / Marcel | `GET` | `/api/v1/courses/{course_id}` | `course_id: UUID` | `CourseResponse` | Implemented |
 | FA1 / Marcel | `DELETE` | `/api/v1/courses/{course_id}` | `course_id: UUID`; no body | HTTP `204` / no body | Registered; removes course and its draft assessments; 409 when confirmed assessments or FA2 tasks exist (TIM-245) |
+| FA1 / Marcel | `POST` | `/api/v1/courses/{course_id}/syllabus/extract` | `course_id: UUID`; raw `application/pdf` body (max 10 MB) | `SyllabusExtractionResponse` (candidates: title, weight, due date, issues) | Registered; suggestions only, nothing persisted; 413/415/422 for oversized, wrong type, unreadable or scanned PDFs (TIM-23/24) |
 | FA1 / Marcel | `GET` | `/api/v1/courses/{course_id}/assessments` | `course_id: UUID` | `list[AssessmentResponse]` | Registered; React-integrated in source |
 | FA1 / Marcel | `PUT` | `/api/v1/courses/{course_id}/assessments/{assessment_id}` | UUID path IDs; `SaveAssessmentRequest` | `AssessmentResponse` | Registered; edit persistence fixed; regression and local refresh verified |
 | FA1 / Marcel | `POST` | `/api/v1/courses/{course_id}/assessments/{assessment_id}/confirm` | UUID path IDs; no body | `ConfirmAssessmentResponse` | Registered; creates FA2 task on confirmation |
@@ -99,7 +100,7 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 | FA4 / Zain | `POST` | `/api/v1/resources/feedback` | `FeedbackRequestBody` | `FeedbackResponse` | Implemented; connected to Resource Request page |
 | FA4 / Zain | `GET` | `/api/v1/resources/feedback` | None | `list[FeedbackResponse]` | Implemented; connected to Resource Request page |
 
-**Conditional development-only endpoint - excluded from the 28 above:**
+**Conditional development-only endpoint - excluded from the 29 above:**
 
 | Method | HTTP path | Conditions | Contract and limitations |
 | --- | --- | --- | --- |
@@ -107,7 +108,7 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 
 **Not registered as dedicated routes in this source snapshot:**
 
-- FA1 **PDF/document upload and extraction** API endpoints; assessment CRUD and confirmation APIs are now registered. The PDF intake use case remains incomplete.
+- FA1 OCR for scanned documents and non-PDF formats. Text-based syllabus PDF extraction into reviewable draft assessments is registered (`POST .../syllabus/extract`).
 - FA3 `/analytics` or `/dashboard` API endpoints. FA3 instead reads existing FA1/FA2 endpoints and derives metrics in React.
 - FA2 manual study-block overrides, autonomous plan adjustment and separate persisted proposal-rejection endpoints. Explicit recovery acceptance is registered; cancelling confirmation requires no persisted rejection operation.
 - Production account sign-up, browser login, calendar synchronization, notification delivery, and semantic embedding-ranking APIs.
@@ -147,7 +148,7 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 
 **S25 defect and verification:** The uploaded `develop` snapshot's `AssessmentService.update_assessment()` returned an updated object without calling the repository to persist it. The stabilization branch adds `save_for_student(student_id, updated)`. Backend regression tests passed and the user verified assessment edits remained after a browser refresh against the migrated local PostgreSQL database. This is local developer verification, not independent-user or FA-owner acceptance.
 
-**Out of scope:** A PDF file can be selected in the UI, but full document upload/extraction is not an implemented HTTP workflow. The assessment contract currently does not include the historical prototype's assessment `type` field (e.g. quiz/exam); any restoration is a separately reviewed product decision.
+**Out of scope:** OCR for scanned PDFs and non-PDF formats. Text-based syllabus PDFs are uploaded to `POST .../syllabus/extract`, which returns suggested assessments; the student reviews them and they are saved as drafts through the existing assessment API. The assessment contract currently does not include the historical prototype's assessment `type` field (e.g. quiz/exam); any restoration is a separately reviewed product decision.
 
 ### 3.2 FA2 — Persistent scheduling inputs
 
@@ -378,7 +379,7 @@ When running the intended local backend configuration:
 - Swagger UI: `http://localhost:8000/docs`
 - OpenAPI JSON: `http://localhost:8000/openapi.json`
 
-Compare the actual OpenAPI paths, schemas and response codes with this document. Framework documentation routes are not included in the 28 application operations above. The M9.6.9 documentation checkpoint verifies the feature-branch inventory and key acceptance schemas; formal review against merged `develop` remains separate.
+Compare the actual OpenAPI paths, schemas and response codes with this document. Framework documentation routes are not included in the 29 application operations above. The M9.6.9 documentation checkpoint verifies the feature-branch inventory and key acceptance schemas; formal review against merged `develop` remains separate.
 
 ---
 
@@ -396,7 +397,7 @@ This section distinguishes *source-connected* pathways from partially completed 
 | FA4 feedback → FA4 UI | `POST /api/v1/resources/feedback`, `GET /api/v1/resources/feedback` | `ResourceRequest.jsx`, `resourceApi.js`, `resources.py` | **Connected in source:** saved feedback and reload path | Zain: pending final acceptance |
 | FA4 feedback/recommendations → FA3 analytics | Proposed engagement indicators | No dedicated cross-FA analytics endpoint established by inspected router inventory | **Planned / not established** | Rowan + Zain: pending |
 | FA2 missed sessions / partial sessions -> F-05 adaptive recovery | Historical revisions, confirmed reports, current inputs, signed preview and explicit acceptance | Recovery orchestration, recovery API, `recovery_acceptance.py`, persistence repositories and `StudyPlanRecoveryPreview.jsx` | **Implemented and live-integrated:** student-confirmed recovery, atomic effort/plan persistence, protected sessions and repeated recovery verified; manual override remains separate | Nawaf: technical validation complete; formal acceptance pending |
-| FA1 PDF/document extraction → academic intake | Proposed document processing/upload and extraction | Local document selection in `AcademicIntake.jsx`; no registered upload/extraction API | **Planned / not implemented end to end** | Marcel; future iteration |
+| FA1 PDF/document extraction → academic intake | Proposed document processing/upload and extraction | `SyllabusImport.jsx` → `POST .../syllabus/extract` → review → drafts via `PUT .../assessments/{id}` | **Implemented for text-based PDFs; OCR planned** | Marcel; TIM-23/24 |
 
 **Key change from older architecture notes:** The older `docs/architecture/model-traceability.md` versions may label FA1/FA3/FA4 integrations as prototypes. Those earlier baselines predate the source-visible **FA1 confirmation→FA2 task handoff**, **FA3 persisted-data consumption** and **FA4 API/React integration** in the later November 17 snapshot. Reconcile the older traceability document during team review; do not copy its outdated integration-state labels into a new report.
 
@@ -404,7 +405,7 @@ This section distinguishes *source-connected* pathways from partially completed 
 
 1. **Shared contracts, not duplicate services:** FA3 consumes FA1/FA2 existing read APIs; FA4 uses saved course/task identifiers instead of inventing a second academic-data store.
 2. **Student identity is server-derived:** FA-owned endpoints must preserve `get_current_student_id()` and student ownership restrictions.
-3. **Planned is not implemented:** AWS hosting, identity-provider provisioning, FA1 PDF extraction, FA2 manual block overrides and autonomous recovery, FA4 semantic embeddings and cross-FA engagement analytics remain separately tracked.
+3. **Planned is not implemented:** AWS hosting, identity-provider provisioning, FA1 OCR for scanned documents, FA2 manual block overrides and autonomous recovery, FA4 semantic embeddings and cross-FA engagement analytics remain separately tracked.
 4. **No additional endpoint is required solely to satisfy TIM-225/TIM-226:** This document describes existing contracts and decisions. Any future endpoint must be added to the inventory only after source and tests establish it.
 5. **Team review required:** Diagram approval does not automatically constitute approval of HTTP schemas, error semantics, data ownership or cross-FA contract compatibility.
 
@@ -498,7 +499,7 @@ These commands are **instructions**, not claimed execution results.
 
 At the reviewed snapshot, the application has source-visible live-data wiring for FA2 planning, FA3 client-side dashboard derivation, and FA4 recommendation/feedback requests. Nevertheless, the project remains an **integrated development PoC**, not a verified public production deployment. Outstanding items include:
 
-- Full FA1 document-upload/PDF-extraction remains deferred. Assessment CRUD and confirmation→FA2 task are now source-connected, but the edit fix is locally verified; formal FA-owner acceptance and full document intake remain pending. The `type` field from the earlier prototype is not included in this backend contract.
+- FA1 text-based PDF syllabus extraction is implemented (suggestions reviewed and saved as drafts); OCR for scanned documents remains deferred. Assessment CRUD and confirmation→FA2 task are now source-connected, but the edit fix is locally verified; formal FA-owner acceptance and full document intake remain pending. The `type` field from the earlier prototype is not included in this backend contract.
 - FA2 F-05 explicit recovery acceptance, progress lineage, durable receipts and transactional freshness verification are implemented and locally validated. Manual study-block movement, autonomous adjustment policies and formal product acceptance remain outstanding.
 - Any FA3 adherence/streak/history metrics that require stored completion events or notification delivery (not supported merely by saved-plan blocks).
 - FA4 embedding/semantic-ranking strategy and future feedback-driven learning; current ranking is explicitly keyword-based.
