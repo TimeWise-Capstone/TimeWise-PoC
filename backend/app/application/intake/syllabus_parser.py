@@ -1,180 +1,208 @@
-"""Find candidate assessments in syllabus text (FA1 document intake).
-
-The parser only makes suggestions. Nothing is saved: the student
-reviews every candidate and saves it as a draft assessment.
-"""
-
 import re
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 
 MONTHS = {
-    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
-    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    name: number
+    for number, name in enumerate(
+        ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"],
+        start=1,
+    )
 }
+MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
 
-_MONTH_NAME = (
-    r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?"
-    r"|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
-)
-
-# "25%" or "25.5 %"
-_WEIGHT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%")
-
-# 2026-12-04
-_ISO_DATE = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
-
-# Dec 4, December 4 2026, Dec. 4th, 2026
-_MONTH_DAY = re.compile(
-    _MONTH_NAME + r"\s+(\d{1,2})(?!\d)(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?",
+WEIGHT = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%")
+REPEAT = re.compile(r"(\d{1,2})\s*[x×@]\s*(\d{1,3}(?:\.\d+)?)\s*%", re.IGNORECASE)
+WEEK = re.compile(r"\bweek\s*(\d{1,2})\b", re.IGNORECASE)
+RULE = re.compile(
+    r"\b(total|pass|passing|minimum|at least|must|late|per day|penalty|penalties"
+    r"|deduct\w*|attendance|hours?|time|overall)\b",
     re.IGNORECASE,
 )
-
-# 4 Dec, 4 December 2026
-_DAY_MONTH = re.compile(
-    r"\b(\d{1,2})(?!\d)(?:st|nd|rd|th)?\s+" + _MONTH_NAME + r"(?:,?\s+(\d{4}))?",
-    re.IGNORECASE,
-)
-
-_SKIP_WORDS = ("total", "grade scale", "late penalty", "deduct")
-
-_WEEKDAYS = re.compile(
-    r"\b(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(day|nesday|sday|urday)?\b\.?",
-    re.IGNORECASE,
-)
+GRADE_ROW = re.compile(r"^[A-F][+-]?\s+\d")
+DATES = [
+    (re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b"), "ymd"),
+    (re.compile(MONTH + r"\s+(\d{1,2})(?!\d)(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?", re.IGNORECASE), "mdy"),
+    (re.compile(r"\b(\d{1,2})(?!\d)(?:st|nd|rd|th)?\s+" + MONTH + r"(?:,?\s+(\d{4}))?", re.IGNORECASE), "dmy"),
+]
+CODE = re.compile(r"^(?:course\s*code\s*:?\s*)?([A-Z]{3,4})\s?(\d{4,5})\b", re.IGNORECASE)
+NAME = re.compile(r"^course\s*(?:name|title)\s*:?\s*(.*)$", re.IGNORECASE)
+TERM = re.compile(r"\b(fall|winter|summer|spring)\s+(\d{4})\b", re.IGNORECASE)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class AssessmentCandidate:
-    """A possible assessment found in the document."""
-
     title: str
-    weight_percent: Decimal | None
+    weight_percent: Decimal
     due_date: date | None
+    due_week: int | None
     issues: tuple[str, ...]
 
 
-def _month_number(name: str) -> int:
-    # the first three letters are enough: "September" -> "sep"
-    return MONTHS[name.lower()[:3]]
+@dataclass(frozen=True)
+class CourseDetails:
+    code: str | None
+    name: str | None
+    term: str | None
 
 
-def _find_date(line: str, default_year: int) -> tuple[date | None, str]:
-    """Return the first date in the line and the line without it."""
+@dataclass(frozen=True)
+class SyllabusExtraction:
+    course: CourseDetails
+    candidates: list[AssessmentCandidate]
 
-    for pattern, kind in (
-        (_ISO_DATE, "iso"),
-        (_MONTH_DAY, "month_day"),
-        (_DAY_MONTH, "day_month"),
-    ):
-        match = pattern.search(line)
-        if match is None:
+
+def find_date(text, year):
+    for pattern, kind in DATES:
+        for match in pattern.finditer(text):
+            groups = match.groups()
+            try:
+                if kind == "ymd":
+                    found = date(int(groups[0]), int(groups[1]), int(groups[2]))
+                elif kind == "mdy":
+                    found = date(int(groups[2] or year), MONTHS[groups[0][:3].lower()], int(groups[1]))
+                else:
+                    found = date(int(groups[2] or year), MONTHS[groups[1][:3].lower()], int(groups[0]))
+            except ValueError:
+                continue
+            return found, text[: match.start()] + " " + text[match.end():]
+    return None, text
+
+
+def clean_title(text):
+    text = WEEK.sub(" ", text)
+    text = re.sub(r"\b(due|weight|worth)\b", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s[-–—]+\s|[\t|•:;,()\[\]]", " ", " " + text + " ")
+    text = re.sub(r"^\W+", "", text.strip())
+    return re.sub(r"\s+", " ", text).strip(" -–—")
+
+
+def singular(title):
+    if title.lower().endswith("zzes"):
+        return title[:-3]
+    if title.lower().endswith("ies"):
+        return title[:-3] + "y"
+    if title.lower().endswith("s") and not title.lower().endswith("ss"):
+        return title[:-1]
+    return title
+
+
+def weighted_rows(lines, year):
+    rows = []
+    for index, line in enumerate(lines):
+        clean = REPEAT.sub(" ", line)
+        weights = list(WEIGHT.finditer(clean))
+        if not weights or RULE.search(line) or GRADE_ROW.match(line):
             continue
 
-        try:
-            if kind == "iso":
-                year, month, day = (int(g) for g in match.groups())
-            elif kind == "month_day":
-                month = _month_number(match.group(1))
-                day = int(match.group(2))
-                year = int(match.group(3)) if match.group(3) else default_year
+        weight = Decimal(weights[-1].group(1))
+        if not 0 < weight <= 100:
+            continue
+
+        rest = WEIGHT.sub(" ", clean)
+        due, _ = find_date(rest, year)
+        week = WEEK.search(rest)
+        title = clean_title(find_date(WEIGHT.sub(" ", clean[: weights[-1].start()]), year)[1])
+
+        if not re.search(r"[A-Za-z]{2}", title):
+            context = " ".join(l for l in lines[max(0, index - 2):index] if not WEIGHT.search(l))
+            due = due or find_date(context, year)[0]
+            week = week or WEEK.search(context)
+            title = clean_title(find_date(context, year)[1])
+
+        if re.search(r"[A-Za-z]{2}", title):
+            repeat = REPEAT.search(line)
+            rows.append((index, title[:200], weight, due, int(week.group(1)) if week else None, repeat))
+    return rows
+
+
+def plan_rows(rows):
+    for start in range(len(rows)):
+        total = Decimal(0)
+        for end in range(start, len(rows)):
+            if end > start and rows[end][0] - rows[end - 1][0] > 6:
+                break
+            total += rows[end][2]
+            if end > start and abs(total - 100) <= Decimal("0.5"):
+                return rows[start : end + 1]
+            if total > Decimal("100.5"):
+                break
+    return rows
+
+
+def schedule_week(title, lines):
+    week = None
+    for line in lines:
+        heading = re.match(r"week\s*(\d{1,2})\b", line, re.IGNORECASE)
+        if heading:
+            week = int(heading.group(1))
+        if week and re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", line, re.IGNORECASE):
+            return week
+    return None
+
+
+def parse_assessment_candidates(text, default_year):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    candidates = []
+    seen = set()
+
+    for _, title, weight, due, week, repeat in plan_rows(weighted_rows(lines, default_year)):
+        parts = [(title, weight)]
+        if repeat:
+            count, each = int(repeat.group(1)), Decimal(repeat.group(2))
+            if 2 <= count <= 20 and abs(count * each - weight) <= Decimal("0.5"):
+                parts = [(f"{singular(title)} {n}", each) for n in range(1, count + 1)]
+
+        for part_title, part_weight in parts:
+            if part_title.lower() in seen:
+                continue
+            seen.add(part_title.lower())
+
+            part_week = None if due else week or schedule_week(part_title, lines)
+            if due:
+                issues = ()
+            elif part_week:
+                issues = (f"due in week {part_week}, enter the date",)
             else:
-                day = int(match.group(1))
-                month = _month_number(match.group(2))
-                year = int(match.group(3)) if match.group(3) else default_year
+                issues = ("due date not found",)
 
-            found = date(year, month, day)
-        except (ValueError, KeyError):
-            continue
-
-        remaining = line[: match.start()] + " " + line[match.end():]
-        return found, remaining
-
-    return None, line
-
-
-def _clean_title(text: str) -> str:
-    text = _WEEKDAYS.sub(" ", text)
-    text = re.sub(r"\b(due|on|by|weight|worth|of final grade|of grade)\b", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"[\t|•·:;,\-–—()\[\]]+", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def parse_assessment_candidates(
-    text: str,
-    default_year: int,
-) -> list[AssessmentCandidate]:
-    """Find lines that look like graded assessments.
-
-    A line counts when it has a percentage weight. Due dates are
-    optional; anything missing is reported in ``issues`` so the
-    student knows what to fill in.
-    """
-
-    candidates: list[AssessmentCandidate] = []
-    seen_titles: set[str] = set()
-
-    # PDF tables are often read one cell per line, e.g.
-    # "Assignment 1" / "Oct 3" / "10%". Keep the last couple of
-    # lines so a weight on its own line can use them.
-    recent: list[str] = []
-
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or any(word in line.lower() for word in _SKIP_WORDS):
-            recent.clear()
-            continue
-
-        weight_match = _WEIGHT.search(line)
-        if weight_match is None:
-            recent = (recent + [line])[-2:]
-            continue
-
-        try:
-            weight = Decimal(weight_match.group(1))
-        except InvalidOperation:
-            recent.clear()
-            continue
-
-        if not Decimal("0") < weight <= Decimal("100"):
-            recent.clear()
-            continue
-
-        without_weight = line[: weight_match.start()] + " " + line[weight_match.end():]
-        due_date, without_date = _find_date(without_weight, default_year)
-        title = _clean_title(without_date)
-
-        if not re.search(r"[a-zA-Z]{2}", title) and recent:
-            # weight was alone on its line: use the lines before it
-            context = " ".join(recent)
-            context_date, context_rest = _find_date(context, default_year)
-            due_date = due_date or context_date
-            title = _clean_title(context_rest)
-
-        recent.clear()
-
-        if len(title) < 2 or not re.search(r"[a-zA-Z]", title):
-            continue
-
-        title = title[:200]
-        key = title.lower()
-        if key in seen_titles:
-            continue
-        seen_titles.add(key)
-
-        issues = []
-        if due_date is None:
-            issues.append("due date not found")
-
-        candidates.append(
-            AssessmentCandidate(
-                title=title,
-                weight_percent=weight,
-                due_date=due_date,
-                issues=tuple(issues),
-            )
-        )
+            candidates.append(AssessmentCandidate(part_title, part_weight, due, part_week, issues))
 
     return candidates
+
+
+def parse_course_details(text):
+    lines = [line.strip() for line in text.splitlines() if line.strip()][:60]
+    code = name = term = None
+
+    for index, line in enumerate(lines):
+        label = NAME.match(line)
+        if label and not name:
+            name = label.group(1) or (lines[index + 1] if index + 1 < len(lines) else None)
+
+        match = CODE.match(line)
+        if match and not code:
+            code = (match.group(1) + match.group(2)).upper()
+            beside = line[match.end():].split("\t")[0].strip(" :-–|")
+            following = lines[index + 1] if index + 1 < len(lines) else ""
+            if not name and re.search(r"[A-Za-z]{3}", beside):
+                name = beside
+            elif not name and ":" not in following and re.search(r"[A-Za-z]{3}", following):
+                name = following.split("\t")[0]
+
+        found = TERM.search(line)
+        if found and not term:
+            term = f"{found.group(1).capitalize()} {found.group(2)}"
+
+    if name:
+        name = re.sub(r"\s+Sheridan$", "", name.strip())[:200]
+    return CourseDetails(code, name or None, term)
+
+
+def extract_syllabus(text, default_year):
+    return SyllabusExtraction(
+        parse_course_details(text),
+        parse_assessment_candidates(text, default_year),
+    )
