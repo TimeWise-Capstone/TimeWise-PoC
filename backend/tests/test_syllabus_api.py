@@ -1,31 +1,22 @@
-"""HTTP tests for FA1 syllabus upload and extraction."""
-
-from types import SimpleNamespace
-from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import SessionTransactionOrigin
 
 from app.api.v1 import syllabus
-from app.domain.academic.course import Course
 from app.infrastructure.pdf_text import UnreadablePdf, extract_pdf_text
 
 
 STUDENT = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
-COURSE_ID = UUID("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
 
 TOKEN = "test-only-" + ("A" * 40)
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 PDF_HEADERS = {**HEADERS, "Content-Type": "application/pdf"}
-PATH = f"/api/v1/courses/{COURSE_ID}/syllabus/extract"
+PATH = "/api/v1/syllabus/extract"
 
 
 def make_pdf(lines: list[str]) -> bytes:
-    """Build a tiny one-page PDF with real text for testing."""
-
     text_ops = "BT /F1 12 Tf 72 720 Td 14 TL " + " ".join(
         "(" + line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ") '"
         for line in lines
@@ -68,35 +59,8 @@ def api(monkeypatch):
     application = FastAPI()
     application.include_router(syllabus.router)
 
-    session = MagicMock()
-    session.get_transaction.return_value = SimpleNamespace(
-        is_active=True, origin=SessionTransactionOrigin.BEGIN
-    )
-
-    def test_session():
-        yield session
-
-    application.dependency_overrides[syllabus.get_db_session] = test_session
-
     with TestClient(application) as client:
         yield client
-
-
-@pytest.fixture
-def owned_course(monkeypatch):
-    class FakeRepository:
-        def __init__(self, session):
-            pass
-
-        def get_for_student(self, student_id, course_id):
-            assert student_id == STUDENT
-            if course_id != COURSE_ID:
-                return None
-            return Course(
-                id=COURSE_ID, code="INFO49635", name="Capstone", term="Fall 2026"
-            )
-
-    monkeypatch.setattr(syllabus, "SqlAlchemyCourseRepository", FakeRepository)
 
 
 def test_pdf_text_is_read_from_a_real_pdf():
@@ -123,34 +87,45 @@ def test_upload_requires_authentication(api):
     assert response.status_code == 401
 
 
-def test_extract_returns_draft_candidates(api, owned_course):
+def test_extract_returns_course_and_draft_candidates(api):
     pdf = make_pdf([
+        "Course Code: INFO49635",
+        "Course Name: Systems Development Capstone",
+        "Fall 2026",
         "Assignment 1 - Due Oct 3 - 10%",
         "Midterm Exam October 21, 2026 25%",
         "Lab Reports 15%",
+        "Final Project 50% Week 13",
+        "A+ 90-100%",
     ])
 
     response = api.post(PATH, content=pdf, headers=PDF_HEADERS)
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["course_id"] == str(COURSE_ID)
+    assert body["course"] == {
+        "code": "INFO49635",
+        "name": "Systems Development Capstone",
+        "term": "Fall 2026",
+    }
     titles = {c["title"]: c for c in body["candidates"]}
+    assert set(titles) == {"Assignment 1", "Midterm Exam", "Lab Reports", "Final Project"}
+    assert titles["Final Project"]["due_week"] == 13
     assert titles["Midterm Exam"]["due_date"] == "2026-10-21"
     assert titles["Midterm Exam"]["weight_percent"] in ("25", 25, "25.0")
     assert titles["Lab Reports"]["due_date"] is None
     assert titles["Lab Reports"]["issues"] == ["due date not found"]
+    assert titles["Lab Reports"]["due_week"] is None
 
 
-def test_other_students_course_is_hidden(api, owned_course):
-    other = "/api/v1/courses/dddddddd-dddd-4ddd-8ddd-dddddddddddd/syllabus/extract"
+def test_unknown_course_details_are_null(api):
+    response = api.post(PATH, content=make_pdf(["Final Exam 40%"]), headers=PDF_HEADERS)
 
-    response = api.post(other, content=make_pdf(["Quiz 5%"]), headers=PDF_HEADERS)
+    assert response.status_code == 200
+    assert response.json()["course"] == {"code": None, "name": None, "term": None}
 
-    assert response.status_code == 404
 
-
-def test_wrong_content_type_is_rejected(api, owned_course):
+def test_wrong_content_type_is_rejected(api):
     response = api.post(
         PATH, content=b"a,b,c", headers={**HEADERS, "Content-Type": "text/csv"}
     )
@@ -158,7 +133,7 @@ def test_wrong_content_type_is_rejected(api, owned_course):
     assert response.status_code == 415
 
 
-def test_empty_and_unreadable_files_are_rejected(api, owned_course):
+def test_empty_and_unreadable_files_are_rejected(api):
     empty = api.post(PATH, content=b"", headers=PDF_HEADERS)
     fake = api.post(PATH, content=b"not really a pdf", headers=PDF_HEADERS)
 
@@ -167,7 +142,7 @@ def test_empty_and_unreadable_files_are_rejected(api, owned_course):
     assert "not a PDF" in fake.json()["detail"]
 
 
-def test_oversized_upload_is_rejected(api, owned_course, monkeypatch):
+def test_oversized_upload_is_rejected(api, monkeypatch):
     monkeypatch.setattr(syllabus, "MAX_UPLOAD_BYTES", 100)
 
     response = api.post(PATH, content=make_pdf(["Quiz 5%"] * 10), headers=PDF_HEADERS)
