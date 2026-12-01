@@ -21,6 +21,7 @@ from app.api.v1.persistent_planning import (
 from app.api.v1.reminder_preferences import (
     router as reminder_preferences_router,
 )
+from app.api.v1.analytics import router as analytics_router
 
 @asynccontextmanager
 async def _app_lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -47,6 +48,7 @@ def create_app() -> FastAPI:
         application.include_router(planning_demo_router)
     application.include_router(persistent_planning_router)
     application.include_router(reminder_preferences_router)
+    application.include_router(analytics_router)
     application.include_router(courses_router)
     application.include_router(resources_router)
     application.include_router(assessments_router)
