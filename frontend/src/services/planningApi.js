@@ -81,6 +81,16 @@ export function saveCourse(courseId, course) {
   return putJson(`/courses/${encodeURIComponent(courseId)}`, course);
 }
 
+export function extractSyllabus(courseId, file) {
+  return requestJson(
+    `/courses/${encodeURIComponent(courseId)}/syllabus/extract`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/pdf" },
+      body: file,
+    },
+  );
+}
 
 export async function deleteCourse(courseId) {
   let response;
