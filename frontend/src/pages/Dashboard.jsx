@@ -9,6 +9,8 @@ import {
     getPlanAdherence,
     getStudyStreak,
     getStudyTimeSummary,
+    getReminderPreferences,
+    saveReminderPreferences,
 } from '../services/analyticsApi';
 
 // FA3 — Student Experience & Analytics (Rowan McFaul).
@@ -438,9 +440,51 @@ export default function Dashboard() {
     const { data, derived, now } = useFa3Dashboard(reloadKey);
     const [analytics, setAnalytics] = useState({ status: 'loading' });
 
-    // Reminder settings are a local preview only; nothing is saved or sent.
     const [leadTime, setLeadTime] = useState('15');
     const [channels, setChannels] = useState({ banner: false, email: false, push: false });
+    const [prefsStatus, setPrefsStatus] = useState('loading');
+    const [prefsMessage, setPrefsMessage] = useState('');
+
+    useEffect(() => {
+        let cancelled = false;
+        getReminderPreferences()
+            .then((prefs) => {
+                if (cancelled) return;
+                setLeadTime(String(prefs.lead_time_minutes));
+                setChannels({
+                    banner: Boolean(prefs.in_app_enabled),
+                    email: Boolean(prefs.email_summary_enabled),
+                    push: Boolean(prefs.push_enabled),
+                });
+                setPrefsStatus('ready');
+            })
+            .catch((err) => {
+                if (cancelled) return;
+                setPrefsStatus('error');
+                setPrefsMessage(err.message);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const handleSavePrefs = async () => {
+        setPrefsStatus('saving');
+        setPrefsMessage('');
+        try {
+            await saveReminderPreferences({
+                lead_time_minutes: Number(leadTime),
+                in_app_enabled: channels.banner,
+                email_summary_enabled: channels.email,
+                push_enabled: channels.push,
+            });
+            setPrefsStatus('saved');
+            setPrefsMessage('Preferences saved.');
+        } catch (err) {
+            setPrefsStatus('error');
+            setPrefsMessage(err.message);
+        }
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -634,14 +678,20 @@ export default function Dashboard() {
                     </div>
 
                     <div className="panel" style={{ maxWidth: '750px', marginTop: '20px' }}>
-                        <h2>Notification Preferences <span className="badge">Planned, not connected</span></h2>
-                        <div role="status" style={noticeStyle}>
-                            Reminders are planned, not connected. These options are a preview only: they are not
-                            saved, and no in-app, email or push reminders are sent.
-                        </div>
-                        <fieldset disabled style={{ border: 'none', padding: 0, margin: 0 }}>
+                        <h2>Notification Preferences</h2>
+                        {prefsStatus === 'error' && (
+                            <div role="alert" style={noticeStyle}>
+                                Could not load or save preferences: {prefsMessage}
+                            </div>
+                        )}
+                        {prefsStatus === 'saved' && (
+                            <div role="status" style={noticeStyle}>
+                                {prefsMessage}
+                            </div>
+                        )}
+                        <fieldset disabled={prefsStatus === 'loading' || prefsStatus === 'saving'} style={{ border: 'none', padding: 0, margin: 0 }}>
                             <legend className="stat-label" style={{ marginBottom: '6px', fontWeight: 'bold' }}>
-                                Preview of planned options
+                                Reminder options
                             </legend>
                             <div style={{ marginBottom: '16px' }}>
                                 <label htmlFor="fa3-lead-time" className="stat-label" style={{ display: 'block', marginBottom: '6px' }}>
@@ -670,12 +720,20 @@ export default function Dashboard() {
                                             checked={channels[key]}
                                             onChange={(e) => setChannels({ ...channels, [key]: e.target.checked })}
                                         />{' '}
-                                        {label} (planned, not connected)
+                                        {label}
                                     </label>
                                 ))}
                             </div>
                         </fieldset>
                         <div className="btn-row" style={{ marginTop: '16px' }}>
+                            <button
+                                type="button"
+                                className="btn primary"
+                                onClick={handleSavePrefs}
+                                disabled={prefsStatus === 'loading' || prefsStatus === 'saving'}
+                            >
+                                {prefsStatus === 'saving' ? 'Saving...' : 'Save preferences'}
+                            </button>
                             <button type="button" className="btn" onClick={() => setActiveTab('dashboard')}>Back to dashboard</button>
                         </div>
                     </div>
