@@ -6,13 +6,24 @@
  * The Vite development server proxies these to FastAPI.
  */
 
+import { getAccessToken } from "./authClient.js";
+
 const API_ROOT = "/api/v1";
+
+function withAuth(options) {
+  const headers = new Headers(options.headers || {});
+  const token = getAccessToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return { ...options, headers };
+}
 
 async function requestJson(path, options = {}) {
   let response;
 
   try {
-    response = await fetch(`${API_ROOT}${path}`, options);
+    response = await fetch(`${API_ROOT}${path}`, withAuth(options));
   } catch {
     throw new Error(
       "Cannot reach the TimeWise API. Check that FastAPI is running.",
@@ -162,7 +173,7 @@ export function confirmAssessment(courseId, assessmentId) {
 export async function deleteAssessment(courseId, assessmentId) {
   const response = await fetch(
     `/api/v1/courses/${encodeURIComponent(courseId)}/assessments/${encodeURIComponent(assessmentId)}`,
-    { method: "DELETE" },
+    withAuth({ method: "DELETE" }),
   );
 
   if (!response.ok) {
