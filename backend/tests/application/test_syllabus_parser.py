@@ -84,3 +84,11 @@ def test_reads_tables_split_one_cell_per_line():
 
 def test_empty_text_gives_no_candidates():
     assert parse_assessment_candidates("", 2026) == []
+
+def test_day_month_year_is_not_read_as_month_day():
+    text = "Final Exam: 4 Feb 2027 30%\nAssignment 2 Oct 3 10%\n"
+
+    found = by_title(parse_assessment_candidates(text, 2026))
+
+    assert found["Final Exam"].due_date == date(2027, 2, 4)
+    assert found["Assignment 2"].due_date == date(2026, 10, 3)

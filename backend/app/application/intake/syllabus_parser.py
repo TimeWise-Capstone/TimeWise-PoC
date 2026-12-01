@@ -28,13 +28,13 @@ _ISO_DATE = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
 
 # Dec 4, December 4 2026, Dec. 4th, 2026
 _MONTH_DAY = re.compile(
-    _MONTH_NAME + r"\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?",
+    _MONTH_NAME + r"\s+(\d{1,2})(?!\d)(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?",
     re.IGNORECASE,
 )
 
 # 4 Dec, 4 December 2026
 _DAY_MONTH = re.compile(
-    r"\b(\d{1,2})(?:st|nd|rd|th)?\s+" + _MONTH_NAME + r"(?:,?\s+(\d{4}))?",
+    r"\b(\d{1,2})(?!\d)(?:st|nd|rd|th)?\s+" + _MONTH_NAME + r"(?:,?\s+(\d{4}))?",
     re.IGNORECASE,
 )
 
