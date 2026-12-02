@@ -220,8 +220,15 @@ export default function AcademicIntake() {
 
   if (showUpload) {
     return (
-      <SyllabusImport
+            <SyllabusImport
         courses={courses}
+        onCourseSaved={(saved) =>
+          setCourses((current) =>
+            current.some((course) => course.id === saved.id)
+              ? current
+              : [...current, { ...saved, assessments: [] }]
+          )
+        }
         onSaved={(courseId, saved) => putAssessmentInState(courseId, fromApi(saved))}
         onClose={() => setShowUpload(false)}
       />

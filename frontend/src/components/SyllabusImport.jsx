@@ -1,151 +1,219 @@
 import { useState } from "react";
-import { extractSyllabus, saveAssessment } from "../services/planningApi.js";
+import { extractSyllabus, saveAssessment, saveCourse } from "../services/planningApi.js";
+import { dateForWeek } from "../services/weekDates.js";
 
-const MAX_PDF_BYTES = 10 * 1024 * 1024;
-const DEFAULT_EFFORT_HOURS = 2;
-const DEFAULT_DIFFICULTY = 3;
+const NEW_COURSE = "new";
 
-function toRow(candidate, index, existingTitles) {
-  const duplicate = existingTitles.has(candidate.title.trim().toLowerCase());
-  return {
-    key: index,
-    include: !duplicate,
-    duplicate,
-    title: candidate.title,
-    dueDate: candidate.due_date ?? "",
-    weight: candidate.weight_percent ?? "",
-    effortHours: DEFAULT_EFFORT_HOURS,
-    difficulty: DEFAULT_DIFFICULTY,
-    issues: candidate.issues ?? [],
-  };
-}
+const sameCode = (a, b) =>
+  (a ?? "").replace(/\s+/g, "").toUpperCase() === (b ?? "").replace(/\s+/g, "").toUpperCase();
 
-function rowProblem(row) {
-  if (!row.title.trim()) return "Name is required.";
-  if (!row.dueDate) return "Due date is required.";
-  const weight = Number(row.weight);
-  if (row.weight === "" || Number.isNaN(weight) || weight < 0 || weight > 100) {
-    return "Weight must be between 0 and 100.";
-  }
-  if (!(Number(row.effortHours) > 0)) return "Effort must be more than 0 hours.";
-  return "";
-}
-
-export default function SyllabusImport({ courses, onSaved, onClose }) {
-  const [courseId, setCourseId] = useState(courses[0]?.id ?? "");
+export default function SyllabusImport({ courses, onCourseSaved, onSaved, onClose }) {
   const [file, setFile] = useState(null);
-  const [fileError, setFileError] = useState("");
-  const [isExtracting, setIsExtracting] = useState(false);
-  const [rows, setRows] = useState(null);
-  const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState("");
-
-  const course = courses.find((c) => c.id === courseId);
+  const [busy, setBusy] = useState(false);
+  const [detected, setDetected] = useState(null);
+  const [courseChoice, setCourseChoice] = useState(NEW_COURSE);
+  const [newCourse, setNewCourse] = useState({ name: "", code: "", term: "" });
+  const [newCourseId] = useState(() => crypto.randomUUID());
+  const [termStart, setTermStart] = useState("");
+  const [rows, setRows] = useState(null);
 
   function chooseFile(event) {
     const selected = event.target.files[0];
     setFile(null);
-    setFileError("");
+    setMessage("");
     if (!selected) return;
-
     if (!selected.name.toLowerCase().endsWith(".pdf")) {
-      setFileError("Please select a PDF document.");
-      event.target.value = "";
-      return;
+      setMessage("Please select a PDF document.");
+    } else if (selected.size === 0 || selected.size > 10 * 1024 * 1024) {
+      setMessage("Select a non-empty PDF no larger than 10 MB.");
+    } else {
+      setFile(selected);
     }
-    if (selected.size === 0 || selected.size > MAX_PDF_BYTES) {
-      setFileError("Select a non-empty PDF no larger than 10 MB.");
-      event.target.value = "";
-      return;
-    }
-    setFile(selected);
   }
 
   async function extract() {
-    if (!file || !course || isExtracting) return;
+    setBusy(true);
     setMessage("");
-    setIsExtracting(true);
-
     try {
-      const result = await extractSyllabus(course.id, file);
-      const existing = new Set(
-        course.assessments.map((a) => a.name.trim().toLowerCase())
+      const result = await extractSyllabus(file);
+      const match = courses.find((c) => result.course.code && sameCode(c.code, result.course.code));
+      setDetected(result.course);
+      setNewCourse({
+        name: result.course.name ?? "",
+        code: result.course.code ?? "",
+        term: result.course.term ?? "",
+      });
+      setCourseChoice(match?.id ?? NEW_COURSE);
+      setRows(
+        result.candidates.map((c, key) => ({
+          key,
+          include: true,
+          title: c.title,
+          dueDate: c.due_date ?? "",
+          week: c.due_week,
+          fromWeek: false,
+          weight: c.weight_percent,
+          effortHours: 2,
+          difficulty: 3,
+          issues: c.issues,
+        }))
       );
-      setRows(result.candidates.map((c, i) => toRow(c, i, existing)));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Could not read the PDF.");
+      setMessage(error.message);
     } finally {
-      setIsExtracting(false);
+      setBusy(false);
     }
   }
 
   function updateRow(key, changes) {
+    setRows((current) => current.map((row) => (row.key === key ? { ...row, ...changes } : row)));
+  }
+
+  function changeTermStart(value) {
+    setTermStart(value);
     setRows((current) =>
-      current.map((row) => (row.key === key ? { ...row, ...changes } : row))
+      current.map((row) =>
+        row.week && (!row.dueDate || row.fromWeek)
+          ? { ...row, dueDate: dateForWeek(value, row.week), fromWeek: true }
+          : row
+      )
     );
   }
 
-  async function saveSelected() {
-    if (isSaving) return;
+  async function save() {
     const selected = rows.filter((row) => row.include);
-
-    const invalid = selected.find((row) => rowProblem(row));
-    if (invalid) {
-      setMessage(`"${invalid.title || "Untitled"}": ${rowProblem(invalid)}`);
+    if (courseChoice === NEW_COURSE && !(newCourse.name.trim() && newCourse.code.trim() && newCourse.term.trim())) {
+      setMessage("Course name, code and term are required.");
+      return;
+    }
+    const missing = selected.find((row) => !row.title.trim() || !row.dueDate || row.weight === "");
+    if (missing) {
+      setMessage(`"${missing.title || "Untitled"}" needs a name, due date and weight.`);
       return;
     }
 
+    setBusy(true);
     setMessage("");
-    setIsSaving(true);
-    const savedKeys = [];
-
     try {
+      let courseId = courseChoice;
+      if (courseChoice === NEW_COURSE) {
+        const course = await saveCourse(newCourseId, {
+          name: newCourse.name.trim(),
+          code: newCourse.code.trim(),
+          term: newCourse.term.trim(),
+        });
+        onCourseSaved(course);
+        courseId = course.id;
+        setCourseChoice(course.id);
+      }
       for (const row of selected) {
-        const saved = await saveAssessment(course.id, crypto.randomUUID(), {
+        const saved = await saveAssessment(courseId, crypto.randomUUID(), {
           title: row.title.trim(),
           due_at: new Date(`${row.dueDate}T23:59:00`).toISOString(),
           weight_percent: String(row.weight),
           estimated_effort_minutes: Math.round(Number(row.effortHours) * 60),
           difficulty: Number(row.difficulty),
         });
-        onSaved(course.id, saved);
-        savedKeys.push(row.key);
+        onSaved(courseId, saved);
+        updateRow(row.key, { include: false, saved: true });
       }
       onClose();
     } catch (error) {
-      // keep the rows that did not save so the student can fix and retry
-      setRows((current) => current.filter((row) => !savedKeys.includes(row.key)));
-      setMessage(
-        `${savedKeys.length} saved. ` +
-          (error instanceof Error ? error.message : "Could not save assessment.")
-      );
+      setMessage(error.message);
     } finally {
-      setIsSaving(false);
+      setBusy(false);
     }
   }
 
-  if (rows !== null) {
-    const selectedCount = rows.filter((row) => row.include).length;
-
+  if (rows === null) {
     return (
       <section className="ai-page">
-        <h1>Review Extracted Assessments</h1>
+        <h1>Upload Course Outline</h1>
         <p className="subtext">
-          Check every value for {course.code}. Effort and difficulty are not in
-          the syllabus, so the defaults need your review. Selected rows are saved
-          as <strong>drafts</strong>; confirm them later to add them to your study plan.
+          Upload a course outline or course plan PDF. TimeWise suggests the course and
+          its graded assessments for you to review.
         </p>
-
-        {rows.length === 0 && (
-          <div className="panel">
-            <p>No assessments with a grade weight were found in this PDF.</p>
-            <p className="muted">You can still add assessments manually.</p>
+        <div className="panel ai-form">
+          <label>
+            Select a PDF Document
+            <input type="file" accept=".pdf,application/pdf" onChange={chooseFile} />
+          </label>
+          <p>{file ? `Selected: ${file.name}` : "Maximum size: 10 MB. Text-based PDFs only."}</p>
+          {message && <p role="alert">{message}</p>}
+          <div className="btn-row">
+            <button className="btn" type="button" onClick={onClose}>
+              Return to Overview
+            </button>
+            <button className="btn primary" type="button" disabled={!file || busy} onClick={extract}>
+              {busy ? "Reading PDF..." : "Extract Course Outline"}
+            </button>
           </div>
-        )}
+        </div>
+      </section>
+    );
+  }
 
-        <div className="ai-course-list">
-          {rows.map((row) => (
-            <article className="panel ai-form ai-import-row" key={row.key}>
+  const selectedCount = rows.filter((row) => row.include).length;
+
+  return (
+    <section className="ai-page">
+      <h1>Review Extracted Course Outline</h1>
+      <p className="subtext">
+        Check every value. Assessments are saved as <strong>drafts</strong>; confirm them
+        later to add them to your study plan.
+      </p>
+
+      <div className="panel ai-form">
+        <h2>Course</h2>
+        <p className="muted">
+          Found in the PDF:{" "}
+          {[detected.code, detected.name, detected.term].filter(Boolean).join(" · ") || "nothing"}
+        </p>
+        <label>
+          Add assessments to
+          <select value={courseChoice} onChange={(e) => setCourseChoice(e.target.value)}>
+            <option value={NEW_COURSE}>New course</option>
+            {courses.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.code} — {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {courseChoice === NEW_COURSE &&
+          [
+            ["name", "Course Name"],
+            ["code", "Course Code"],
+            ["term", "Academic Term"],
+          ].map(([field, label]) => (
+            <label key={field}>
+              {label}
+              <input
+                value={newCourse[field]}
+                onChange={(e) => setNewCourse({ ...newCourse, [field]: e.target.value })}
+              />
+            </label>
+          ))}
+      </div>
+
+      {rows.some((row) => row.week) && (
+        <div className="panel ai-form">
+          <label>
+            Term Start Date (first day of Week 1)
+            <input type="date" value={termStart} onChange={(e) => changeTermStart(e.target.value)} />
+          </label>
+        </div>
+      )}
+
+      <h2 className="section-title">Assessments</h2>
+      {rows.length === 0 && <p className="muted">No assessments were found. Add them manually.</p>}
+
+      <div className="ai-course-list">
+        {rows
+          .filter((row) => !row.saved)
+          .map((row) => (
+            <article className="panel ai-form" key={row.key}>
               <label className="ai-import-include">
                 <input
                   type="checkbox"
@@ -154,44 +222,33 @@ export default function SyllabusImport({ courses, onSaved, onClose }) {
                 />
                 Import this assessment
               </label>
-
-              {row.duplicate && (
-                <p className="muted">Already exists in this course; not selected by default.</p>
-              )}
-              {row.issues.map((issue) => (
+              {!row.dueDate && row.issues.map((issue) => (
                 <p className="muted" key={issue}>Check: {issue}.</p>
               ))}
-
+              {row.fromWeek && <p className="muted">Date set from week {row.week}.</p>}
               <label>
                 Assessment Name
-                <input
-                  value={row.title}
-                  maxLength={200}
-                  onChange={(e) => updateRow(row.key, { title: e.target.value })}
-                />
+                <input value={row.title} onChange={(e) => updateRow(row.key, { title: e.target.value })} />
               </label>
-
               <label>
                 Due Date
                 <input
                   type="date"
                   value={row.dueDate}
-                  onChange={(e) => updateRow(row.key, { dueDate: e.target.value })}
+                  onChange={(e) => updateRow(row.key, { dueDate: e.target.value, fromWeek: false })}
                 />
               </label>
-
               <label>
                 Grade Weight (%)
                 <input
                   type="number"
                   min="0"
                   max="100"
-                  step="0.1"
+                  step="0.01"
                   value={row.weight}
                   onChange={(e) => updateRow(row.key, { weight: e.target.value })}
                 />
               </label>
-
               <label>
                 Estimated Effort (hours)
                 <input
@@ -202,99 +259,27 @@ export default function SyllabusImport({ courses, onSaved, onClose }) {
                   onChange={(e) => updateRow(row.key, { effortHours: e.target.value })}
                 />
               </label>
-
               <label>
                 Difficulty (1-5)
-                <select
-                  value={row.difficulty}
-                  onChange={(e) => updateRow(row.key, { difficulty: e.target.value })}
-                >
-                  <option value="1">1 - Easy</option>
-                  <option value="2">2</option>
-                  <option value="3">3</option>
-                  <option value="4">4</option>
-                  <option value="5">5 - Hard</option>
+                <select value={row.difficulty} onChange={(e) => updateRow(row.key, { difficulty: e.target.value })}>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
                 </select>
               </label>
             </article>
           ))}
-        </div>
+      </div>
 
-        {message && <p role="alert" className="muted">{message}</p>}
+      {message && <p role="alert">{message}</p>}
 
-        <div className="btn-row">
-          <button className="btn" type="button" disabled={isSaving} onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="btn primary"
-            type="button"
-            disabled={isSaving || selectedCount === 0}
-            onClick={saveSelected}
-          >
-            {isSaving ? "Saving..." : `Save ${selectedCount} as Drafts`}
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="ai-page">
-      <h1>Upload Academic Document</h1>
-      <p className="subtext">
-        Upload a course syllabus PDF and TimeWise will suggest its graded
-        assessments for you to review.
-      </p>
-
-      <div className="panel ai-form">
-        {courses.length === 0 ? (
-          <p>Add a course first, then upload its syllabus.</p>
-        ) : (
-          <label>
-            Course
-            <select value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-              {courses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.code} — {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        <label>
-          Select a PDF Document
-          <input
-            type="file"
-            accept=".pdf,application/pdf"
-            aria-describedby="document-status"
-            onChange={chooseFile}
-          />
-        </label>
-
-        <div id="document-status" aria-live="polite">
-          {fileError && <p role="alert">{fileError}</p>}
-          <p>
-            {file ? `Selected: ${file.name}` : "Maximum size: 10 MB. Text-based PDFs only."}
-          </p>
-        </div>
-
-        {message && <p role="alert" className="muted">{message}</p>}
-
-        <div className="btn-row">
-          <button className="btn" type="button" onClick={onClose}>
-            Return to Overview
-          </button>
-          <button
-            className="btn primary"
-            type="button"
-            disabled={!file || !course || isExtracting}
-            onClick={extract}
-          >
-            {isExtracting ? "Reading PDF..." : "Extract Assessments"}
-          </button>
-        </div>
+      <div className="btn-row">
+        <button className="btn" type="button" disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
+        <button className="btn primary" type="button" disabled={busy} onClick={save}>
+          {busy ? "Saving..." : `Save ${selectedCount} as Drafts`}
+        </button>
       </div>
     </section>
   );
