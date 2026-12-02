@@ -8,6 +8,7 @@ import {
   deleteAssessment,
   deleteCourse,
 } from "../services/planningApi.js";
+import SyllabusImport from "../components/SyllabusImport.jsx";
 import "./AcademicIntake.css";
 
 function fromApi(assessment) {
@@ -33,8 +34,6 @@ export default function AcademicIntake() {
 
   const [showForm, setShowForm] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
-  const [documentFile, setDocumentFile] = useState(null);
-  const [documentError, setDocumentError] = useState("");
   const [editingCourse, setEditingCourse] = useState(null);
   const [assessmentCourseId, setAssessmentCourseId] = useState(null);
   const [selectedAssessment, setSelectedAssessment] = useState(null);
@@ -220,99 +219,22 @@ export default function AcademicIntake() {
 
 
   if (showUpload) {
-    
-  return (
-    <section className="ai-page">
-      <h1>Upload Academic Document</h1>
-      <p className="subtext">
-        Select a course syllabus PDF to begin academic intake.
-      </p>
+    return (
+            <SyllabusImport
+        courses={courses}
+        onCourseSaved={(saved) =>
+          setCourses((current) =>
+            current.some((course) => course.id === saved.id)
+              ? current
+              : [...current, { ...saved, assessments: [] }]
+          )
+        }
+        onSaved={(courseId, saved) => putAssessmentInState(courseId, fromApi(saved))}
+        onClose={() => setShowUpload(false)}
+      />
+    );
+  }
 
-      <div className="panel ai-form">
-        <label>
-          Select a PDF Document
-          <input
-            type="file"
-            accept=".pdf,application/pdf"
-            aria-describedby="document-status"
-            onChange={(event) => {
-              const file = event.target.files[0];
-
-              setDocumentFile(null);
-              setDocumentError("");
-
-              if (!file) return;
-
-              if (!file.name.toLowerCase().endsWith(".pdf")) {
-                setDocumentError("Please select a PDF document.");
-                event.target.value = "";
-                return;
-              }
-
-              if (file.size === 0 || file.size > 10 * 1024 * 1024) {
-                setDocumentError(
-                  "Select a non-empty PDF no larger than 10 MB."
-                );
-                event.target.value = "";
-                return;
-              }
-
-              setDocumentFile(file);
-            }}
-          />
-        </label>
-
-        <div id="document-status" aria-live="polite">
-          {documentError && <p role="alert">{documentError}</p>}
-
-          <p>
-            {documentFile
-              ? `Selected: ${documentFile.name}`
-              : "Ready to select a document. Maximum size: 10 MB."}
-          </p>
-        </div>
-
-        <p className="muted">
-          UI prototype: files are selected locally. Uploading and
-          automatic extraction are not connected.
-        </p>
-
-        <div className="btn-row">
-          <button
-            className="btn"
-            type="button"
-            onClick={() => {
-              setShowUpload(false);
-              setDocumentFile(null);
-              setDocumentError("");
-            }}
-          >
-            Return to Overview
-          </button>
-          <button
-  className="btn primary"
-  type="button"
-  disabled={!documentFile}
-  onClick={() => {
-    setEditingCourse({
-      name: "Sample Programming Course",
-      code: "PROG 3001",
-      term: "Fall 2026",
-    });
-
-    setDocumentFile(null);
-    setDocumentError("");
-    setShowUpload(false);
-    setShowForm(true);
-  }}
->
-  Preview Sample Import
-</button>
-        </div>
-      </div>
-    </section>
-  );
-}
   if (selectedAssessment !== null) {
     return (
       <section className="ai-page">
