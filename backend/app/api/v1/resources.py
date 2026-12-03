@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_student_id
@@ -20,7 +20,7 @@ from app.application.resources.errors import (
     ResourceNotFoundError,
     StudyContextNotFoundError,
 )
-from app.application.resources.ranking import KeywordRankingStrategy
+from app.application.resources.ranking import RankingStrategy
 from app.application.resources.recommend_resources import RecommendResources
 from app.application.resources.record_feedback import RecordResourceFeedback
 from app.domain.resources.recommendation import (
@@ -44,6 +44,12 @@ router = APIRouter(
     prefix="/api/v1/resources",
     tags=["Resources"],
 )
+
+
+def get_ranking_strategy(request: Request) -> RankingStrategy:
+    """The process-wide ranking strategy (hybrid or keyword)."""
+
+    return request.app.state.resource_ranking_manager.get_strategy()
 
 
 def _recommendation_response(item: Recommendation) -> RecommendationResponse:
@@ -85,6 +91,7 @@ def request_recommendations(
     body: RecommendationRequestBody,
     student_id: Annotated[UUID, Depends(get_current_student_id)],
     session: Annotated[Session, Depends(get_db_session)],
+    strategy: Annotated[RankingStrategy, Depends(get_ranking_strategy)],
 ) -> RecommendationResultResponse:
     """Rank catalog resources for the authenticated student's topic."""
 
@@ -103,7 +110,7 @@ def request_recommendations(
     use_case = RecommendResources(
         catalog=SqlAlchemyResourceCatalog(session),
         context_reader=SqlAlchemyStudyContextReader(session),
-        strategy=KeywordRankingStrategy(),
+        strategy=strategy,
     )
 
     try:

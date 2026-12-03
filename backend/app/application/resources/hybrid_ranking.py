@@ -7,6 +7,8 @@ strategy matches it. Keyword scores run on a larger scale, so they are
 scaled down before being added to the similarity score.
 """
 
+from collections.abc import Iterable
+
 from app.application.resources.embedding_ranking import (
     EmbeddingRankingStrategy,
 )
@@ -32,6 +34,11 @@ class HybridRankingStrategy:
     ) -> None:
         self._embedding = embedding
         self._keyword = keyword or KeywordRankingStrategy()
+
+    def prepare(self, resources: Iterable[LearningResource]) -> None:
+        """Embed the catalogue in one batch before scoring."""
+
+        self._embedding.prepare(resources)
 
     def score(
         self,

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.api.v1 import resources
+from app.application.resources.ranking import KeywordRankingStrategy
 from app.infrastructure.models.academic_task import AcademicTaskRecord
 from app.infrastructure.models.course import CourseRecord
 from app.infrastructure.models.learning_resource import LearningResourceRecord
@@ -116,6 +117,11 @@ def api(monkeypatch):
             yield session
 
     application.dependency_overrides[resources.get_db_session] = test_session
+    # These assertions check keyword reasons, so pin the strategy instead
+    # of loading the embedding model.
+    application.dependency_overrides[resources.get_ranking_strategy] = (
+        KeywordRankingStrategy
+    )
 
     with TestClient(application) as client:
         yield client, engine
