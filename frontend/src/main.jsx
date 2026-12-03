@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { HashRouter } from "react-router-dom";
 import App from "./App.jsx";
+import { AuthProvider } from "./services/AuthContext.jsx";
 import "./styles/tokens.css";
 import "./styles.css";
 import "./styles/layout.css";
@@ -9,7 +10,9 @@ import "./styles/layout.css";
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <HashRouter>
-      <App />
+      <AuthProvider>
+        <App />
+      </AuthProvider>
     </HashRouter>
   </React.StrictMode>,
 );

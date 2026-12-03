@@ -5,6 +5,14 @@ import {
     listAcademicTasks,
     getLatestPersistentStudyPlan,
 } from '../services/planningApi';
+import {
+    getPlanAdherence,
+    getStudyStreak,
+    getStudyTimeSummary,
+    getReminderPreferences,
+    saveReminderPreferences,
+    getRecoveryNotice,
+} from '../services/analyticsApi';
 
 // FA3 — Student Experience & Analytics (Rowan McFaul).
 // Every figure on this page is derived from persisted TimeWise data:
@@ -431,10 +439,81 @@ export default function Dashboard() {
     const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard' | 'reminders' | 'heatmap'
     const [reloadKey, setReloadKey] = useState(0);
     const { data, derived, now } = useFa3Dashboard(reloadKey);
+    const [analytics, setAnalytics] = useState({ status: 'loading' });
+    const [recovery, setRecovery] = useState(null);
 
-    // Reminder settings are a local preview only; nothing is saved or sent.
     const [leadTime, setLeadTime] = useState('15');
     const [channels, setChannels] = useState({ banner: false, email: false, push: false });
+    const [prefsStatus, setPrefsStatus] = useState('loading');
+    const [prefsMessage, setPrefsMessage] = useState('');
+
+    useEffect(() => {
+        let cancelled = false;
+        getReminderPreferences()
+            .then((prefs) => {
+                if (cancelled) return;
+                setLeadTime(String(prefs.lead_time_minutes));
+                setChannels({
+                    banner: Boolean(prefs.in_app_enabled),
+                    email: Boolean(prefs.email_summary_enabled),
+                    push: Boolean(prefs.push_enabled),
+                });
+                setPrefsStatus('ready');
+            })
+            .catch((err) => {
+                if (cancelled) return;
+                setPrefsStatus('error');
+                setPrefsMessage(err.message);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const handleSavePrefs = async () => {
+        setPrefsStatus('saving');
+        setPrefsMessage('');
+        try {
+            await saveReminderPreferences({
+                lead_time_minutes: Number(leadTime),
+                in_app_enabled: channels.banner,
+                email_summary_enabled: channels.email,
+                push_enabled: channels.push,
+            });
+            setPrefsStatus('saved');
+            setPrefsMessage('Preferences saved.');
+        } catch (err) {
+            setPrefsStatus('error');
+            setPrefsMessage(err.message);
+        }
+    };
+
+    useEffect(() => {
+        let cancelled = false;
+        Promise.all([
+            getPlanAdherence(),
+            getStudyStreak(),
+            getStudyTimeSummary(),
+            getRecoveryNotice(),
+        ])
+            .then(([adherence, streak, timeSummary, recoveryNotice]) => {
+                if (cancelled) return;
+                setAnalytics({
+                    status: 'ready',
+                    adherence,
+                    streak,
+                    timeSummary,
+                });
+                setRecovery(recoveryNotice);
+            })
+            .catch((err) => {
+                if (cancelled) return;
+                setAnalytics({ status: 'error', message: err.message });
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [reloadKey]);
 
     if (data.status === 'loading') {
         return (
@@ -500,6 +579,12 @@ export default function Dashboard() {
 
                     {planNotices}
 
+                    {recovery && recovery.plan_is_stale && (
+                        <div role="status" style={noticeStyle}>
+                            Your study plan was generated on {formatDateTime(parseDate(recovery.plan_generated_at))} and FA2 has since reconciled remaining effort on your tasks. Regenerate your study plan from the Study Plan view to pick up the recovered schedule.
+                        </div>
+                    )}
+
                     <div className="section-title">Academic Overview</div>
                     <section className="stats" aria-label="Academic overview">
                         <div className="stat">
@@ -522,6 +607,57 @@ export default function Dashboard() {
                         <div className="stat">
                             <div className="stat-label">Scheduled Today</div>
                             <div className="stat-value">{hasPlan ? formatMinutes(scheduledTodayMinutes) : UNAVAILABLE}</div>
+                        </div>
+                    </section>
+
+                    <div className="section-title">Progress</div>
+                    <section className="stats" aria-label="Study progress">
+                        <div className="stat">
+                            <div className="stat-label">Actual vs Planned</div>
+                            <div className="stat-value">
+                                {analytics.status === 'ready'
+                                    ? `${formatMinutes(analytics.timeSummary.actual_total_minutes)} / ${formatMinutes(analytics.timeSummary.planned_total_minutes)}`
+                                    : UNAVAILABLE}
+                            </div>
+                            {analytics.status === 'ready' && (
+                                <div className="task-meta">
+                                    {analytics.timeSummary.on_track ? 'On track' : 'Behind estimated effort'}
+                                </div>
+                            )}
+                        </div>
+                        <div className="stat">
+                            <div className="stat-label">Plan Adherence</div>
+                            <div className="stat-value">
+                                {analytics.status === 'ready'
+                                    ? `${Math.round(analytics.adherence.adherence_ratio * 100)}%`
+                                    : UNAVAILABLE}
+                            </div>
+                            {analytics.status === 'ready' && (
+                                <div className="task-meta">
+                                    {analytics.adherence.completed_tasks} / {analytics.adherence.total_tasks} tasks complete
+                                </div>
+                            )}
+                        </div>
+                        <div className="stat">
+                            <div className="stat-label">Current Streak</div>
+                            <div className="stat-value">
+                                {analytics.status === 'ready'
+                                    ? `${analytics.streak.current_day_streak}d`
+                                    : UNAVAILABLE}
+                            </div>
+                            {analytics.status === 'ready' && (
+                                <div className="task-meta">
+                                    Longest: {analytics.streak.longest_day_streak}d in last {analytics.streak.streak_window_days}
+                                </div>
+                            )}
+                        </div>
+                        <div className="stat">
+                            <div className="stat-label">Remaining Effort</div>
+                            <div className="stat-value">
+                                {analytics.status === 'ready'
+                                    ? formatMinutes(analytics.timeSummary.remaining_total_minutes)
+                                    : UNAVAILABLE}
+                            </div>
                         </div>
                     </section>
 
@@ -552,14 +688,20 @@ export default function Dashboard() {
                     </div>
 
                     <div className="panel" style={{ maxWidth: '750px', marginTop: '20px' }}>
-                        <h2>Notification Preferences <span className="badge">Planned, not connected</span></h2>
-                        <div role="status" style={noticeStyle}>
-                            Reminders are planned, not connected. These options are a preview only: they are not
-                            saved, and no in-app, email or push reminders are sent.
-                        </div>
-                        <fieldset disabled style={{ border: 'none', padding: 0, margin: 0 }}>
+                        <h2>Notification Preferences</h2>
+                        {prefsStatus === 'error' && (
+                            <div role="alert" style={noticeStyle}>
+                                Could not load or save preferences: {prefsMessage}
+                            </div>
+                        )}
+                        {prefsStatus === 'saved' && (
+                            <div role="status" style={noticeStyle}>
+                                {prefsMessage}
+                            </div>
+                        )}
+                        <fieldset disabled={prefsStatus === 'loading' || prefsStatus === 'saving'} style={{ border: 'none', padding: 0, margin: 0 }}>
                             <legend className="stat-label" style={{ marginBottom: '6px', fontWeight: 'bold' }}>
-                                Preview of planned options
+                                Reminder options
                             </legend>
                             <div style={{ marginBottom: '16px' }}>
                                 <label htmlFor="fa3-lead-time" className="stat-label" style={{ display: 'block', marginBottom: '6px' }}>
@@ -588,12 +730,20 @@ export default function Dashboard() {
                                             checked={channels[key]}
                                             onChange={(e) => setChannels({ ...channels, [key]: e.target.checked })}
                                         />{' '}
-                                        {label} (planned, not connected)
+                                        {label}
                                     </label>
                                 ))}
                             </div>
                         </fieldset>
                         <div className="btn-row" style={{ marginTop: '16px' }}>
+                            <button
+                                type="button"
+                                className="btn primary"
+                                onClick={handleSavePrefs}
+                                disabled={prefsStatus === 'loading' || prefsStatus === 'saving'}
+                            >
+                                {prefsStatus === 'saving' ? 'Saving...' : 'Save preferences'}
+                            </button>
                             <button type="button" className="btn" onClick={() => setActiveTab('dashboard')}>Back to dashboard</button>
                         </div>
                     </div>
