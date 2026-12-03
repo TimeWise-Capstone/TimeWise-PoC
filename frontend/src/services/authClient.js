@@ -55,9 +55,6 @@ function redirectUri() {
 export function getAccessToken() {
   if (typeof sessionStorage === "undefined") return null;
   const token = sessionStorage.getItem(STORAGE_TOKEN);
-  
-export function getAccessToken() {
-  const token = sessionStorage.getItem(STORAGE_TOKEN);
   const expiresAt = Number(sessionStorage.getItem(STORAGE_EXPIRES) || 0);
   if (!token || !expiresAt || Date.now() >= expiresAt) {
     return null;
