@@ -61,7 +61,9 @@ class EmbeddingRankingStrategy:
     score, the same rule KeywordRankingStrategy follows.
     """
 
-    DEFAULT_THRESHOLD = 0.3
+    # Measured on the seeded catalogue with all-MiniLM-L6-v2: real
+    # matches scored 0.24 to 0.59, unrelated topics 0.10 to 0.17.
+    DEFAULT_THRESHOLD = 0.2
     STRONG_MATCH = 0.6
     CONTEXT_WEIGHT = 0.1
     FORMAT_BONUS = 0.05
