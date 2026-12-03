@@ -38,3 +38,22 @@ class CourseRepository(Protocol):
         Transactions are committed by the caller.
         """
         ...
+    
+    def delete_for_student(
+        self,
+        student_id: UUID,
+        course_id: UUID,
+    ) -> None:
+        """Delete a student-owned course.
+
+        Transactions are committed by the caller.
+        """
+        ...
+
+    def has_planning_tasks(
+        self,
+        student_id: UUID,
+        course_id: UUID,
+    ) -> bool:
+        """Return True when FA2 academic tasks reference the course."""
+        ...

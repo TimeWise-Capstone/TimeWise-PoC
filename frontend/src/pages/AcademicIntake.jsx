@@ -6,7 +6,9 @@ import {
   saveAssessment as persistAssessment,
   confirmAssessment,
   deleteAssessment,
+  deleteCourse,
 } from "../services/planningApi.js";
+import SyllabusImport from "../components/SyllabusImport.jsx";
 import "./AcademicIntake.css";
 
 function fromApi(assessment) {
@@ -32,14 +34,14 @@ export default function AcademicIntake() {
 
   const [showForm, setShowForm] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
-  const [documentFile, setDocumentFile] = useState(null);
-  const [documentError, setDocumentError] = useState("");
   const [editingCourse, setEditingCourse] = useState(null);
   const [assessmentCourseId, setAssessmentCourseId] = useState(null);
   const [selectedAssessment, setSelectedAssessment] = useState(null);
   const [editingAssessment, setEditingAssessment] = useState(null);
-    const [isSavingAssessment, setIsSavingAssessment] = useState(false);
+  const [isSavingAssessment, setIsSavingAssessment] = useState(false);
   const [assessmentError, setAssessmentError] = useState("");
+  const [removingCourseId, setRemovingCourseId] = useState(null);
+  const [courseRemoveError, setCourseRemoveError] = useState("");
   
   useEffect(() => {
     let active = true;
@@ -187,100 +189,52 @@ export default function AcademicIntake() {
     }
   }
   
+  async function removeCourse(course) {
+    if (removingCourseId) return;
+
+    const drafts = course.assessments.length;
+    const message =
+      drafts > 0
+        ? `Remove ${course.code}? Its ${drafts} draft ${
+            drafts === 1 ? "assessment" : "assessments"
+          } will also be removed.`
+        : `Remove ${course.code}?`;
+
+    if (!window.confirm(message)) return;
+
+    setCourseRemoveError("");
+    setRemovingCourseId(course.id);
+
+    try {
+      await deleteCourse(course.id);
+      setCourses((current) => current.filter((c) => c.id !== course.id));
+    } catch (error) {
+      setCourseRemoveError(
+        error instanceof Error ? error.message : "Could not remove course."
+      );
+    } finally {
+      setRemovingCourseId(null);
+    }
+  }
+
+
   if (showUpload) {
-    
-  return (
-    <section className="ai-page">
-      <h1>Upload Academic Document</h1>
-      <p className="subtext">
-        Select a course syllabus PDF to begin academic intake.
-      </p>
+    return (
+            <SyllabusImport
+        courses={courses}
+        onCourseSaved={(saved) =>
+          setCourses((current) =>
+            current.some((course) => course.id === saved.id)
+              ? current
+              : [...current, { ...saved, assessments: [] }]
+          )
+        }
+        onSaved={(courseId, saved) => putAssessmentInState(courseId, fromApi(saved))}
+        onClose={() => setShowUpload(false)}
+      />
+    );
+  }
 
-      <div className="panel ai-form">
-        <label>
-          Select a PDF Document
-          <input
-            type="file"
-            accept=".pdf,application/pdf"
-            aria-describedby="document-status"
-            onChange={(event) => {
-              const file = event.target.files[0];
-
-              setDocumentFile(null);
-              setDocumentError("");
-
-              if (!file) return;
-
-              if (!file.name.toLowerCase().endsWith(".pdf")) {
-                setDocumentError("Please select a PDF document.");
-                event.target.value = "";
-                return;
-              }
-
-              if (file.size === 0 || file.size > 10 * 1024 * 1024) {
-                setDocumentError(
-                  "Select a non-empty PDF no larger than 10 MB."
-                );
-                event.target.value = "";
-                return;
-              }
-
-              setDocumentFile(file);
-            }}
-          />
-        </label>
-
-        <div id="document-status" aria-live="polite">
-          {documentError && <p role="alert">{documentError}</p>}
-
-          <p>
-            {documentFile
-              ? `Selected: ${documentFile.name}`
-              : "Ready to select a document. Maximum size: 10 MB."}
-          </p>
-        </div>
-
-        <p className="muted">
-          UI prototype: files are selected locally. Uploading and
-          automatic extraction are not connected.
-        </p>
-
-        <div className="btn-row">
-          <button
-            className="btn"
-            type="button"
-            onClick={() => {
-              setShowUpload(false);
-              setDocumentFile(null);
-              setDocumentError("");
-            }}
-          >
-            Return to Overview
-          </button>
-          <button
-  className="btn primary"
-  type="button"
-  disabled={!documentFile}
-  onClick={() => {
-    setEditingCourse({
-      name: "Sample Programming Course",
-      code: "PROG 3001",
-      term: "Fall 2026",
-    });
-
-    setDocumentFile(null);
-    setDocumentError("");
-    setShowUpload(false);
-    setShowForm(true);
-  }}
->
-  Preview Sample Import
-</button>
-        </div>
-      </div>
-    </section>
-  );
-}
   if (selectedAssessment !== null) {
     return (
       <section className="ai-page">
@@ -589,6 +543,9 @@ export default function AcademicIntake() {
           </button>
         </div>
       )}
+      {courseRemoveError && (
+        <p role="alert" className="muted">{courseRemoveError}</p>
+      )}
       {!isLoadingCourses && !courseLoadError && courses.length === 0 && (
         <p className="muted">No courses saved yet. Select Add Course to get started.</p>
       )}
@@ -604,19 +561,33 @@ export default function AcademicIntake() {
                 {course.code} — {course.name}
               </h2>
 
-              <button
-                className="btn"
-                type="button"
-                onClick={() => {
-                  draftCourseId.current = null;
-                  setCourseSaveError("");
-                  setEditingCourse(course);
-                  setShowForm(true);
-                }}
-              >
-                Edit Course
-              </button>
+              <div className="ai-course-actions">
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => {
+                    draftCourseId.current = null;
+                    setCourseSaveError("");
+                    setEditingCourse(course);
+                    setShowForm(true);
+                  }}
+                >
+                  Edit Course
+                </button>
+
+                {!course.assessments.some((a) => a.confirmed) && (
+                  <button
+                    className="btn"
+                    type="button"
+                    disabled={removingCourseId === course.id}
+                    onClick={() => removeCourse(course)}
+                  >
+                    {removingCourseId === course.id ? "Removing..." : "Remove Course"}
+                  </button>
+                )}
+              </div>
             </div>
+
 
             <p className="muted">{course.term}</p>
             <p>

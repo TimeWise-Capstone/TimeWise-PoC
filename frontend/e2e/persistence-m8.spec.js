@@ -32,8 +32,11 @@ async function mockBackend(page) {
     }),
   );
 
-  await page.route("**/api/v1/courses", (route) =>
-    respond(route, [COURSE]),
+  await page.route("**/api/v1/courses", (route) => respond(route, [COURSE]));
+
+  // FA1 now loads assessments alongside courses.
+  await page.route("**/api/v1/courses/*/assessments", (route) =>
+    respond(route, []),
   );
 
   await page.route("**/api/v1/scheduling-inputs/tasks", (route) =>
@@ -58,47 +61,41 @@ async function mockBackend(page) {
     respond(route, [...availability.values()]),
   );
 
-  await page.route(
-    "**/api/v1/scheduling-inputs/availability/*",
-    (route) => {
-      expect(route.request().method()).toBe("PUT");
+  await page.route("**/api/v1/scheduling-inputs/availability/*", (route) => {
+    expect(route.request().method()).toBe("PUT");
 
-      const id = route.request().url().split("/").pop();
-      const body = route.request().postDataJSON();
+    const id = route.request().url().split("/").pop();
+    const body = route.request().postDataJSON();
 
-      expect(body.interval.start_at).toBeTruthy();
-      expect(body.interval.end_at).toBeTruthy();
+    expect(body.interval.start_at).toBeTruthy();
+    expect(body.interval.end_at).toBeTruthy();
 
-      const record = { ...body, id };
-      availability.set(id, record);
+    const record = { ...body, id };
+    availability.set(id, record);
 
-      return respond(route, record);
-    },
-  );
+    return respond(route, record);
+  });
 
   await page.route("**/api/v1/scheduling-inputs/commitments", (route) =>
     respond(route, [...commitments.values()]),
   );
 
-  await page.route(
-    "**/api/v1/scheduling-inputs/commitments/*",
-    (route) => {
-      expect(route.request().method()).toBe("PUT");
+  await page.route("**/api/v1/scheduling-inputs/commitments/*", (route) => {
+    expect(route.request().method()).toBe("PUT");
 
-      const id = route.request().url().split("/").pop();
-      const body = route.request().postDataJSON();
+    const id = route.request().url().split("/").pop();
+    const body = route.request().postDataJSON();
 
-      expect(body.title.trim()).not.toBe("");
-      expect(body.interval.start_at).toBeTruthy();
-      expect(body.interval.end_at).toBeTruthy();
-      expect(typeof body.confirmed).toBe("boolean");
+    expect(body.title.trim()).not.toBe("");
+    expect(body.interval.start_at).toBeTruthy();
+    expect(body.interval.end_at).toBeTruthy();
+    expect(typeof body.confirmed).toBe("boolean");
 
-      const record = { ...body, id };
-      commitments.set(id, record);
+    const record = { ...body, id };
+    commitments.set(id, record);
 
-      return respond(route, record);
-    },
-  );
+    return respond(route, record);
+  });
 
   return { tasks, availability, commitments };
 }
@@ -138,14 +135,13 @@ test("M8.2: academic task saves and updates without duplication", async ({
 
   const task = page.locator(".tw-entry").first();
 
-  await task.getByRole("combobox", { name: "Course" })
-    .selectOption(COURSE.id);
+  await task.getByRole("combobox", { name: "Course" }).selectOption(COURSE.id);
 
-  await task.getByRole("textbox", { name: "Task title" })
+  await task
+    .getByRole("textbox", { name: "Task title" })
     .fill("Playwright Test Task");
 
-  await task.getByLabel("Deadline")
-    .fill("2026-11-13T18:00");
+  await task.getByLabel("Deadline").fill("2026-11-13T18:00");
 
   await task.getByLabel("Grade weight (%)").fill("20");
   await task.getByLabel("Estimated effort (minutes)").fill("180");
@@ -158,9 +154,7 @@ test("M8.2: academic task saves and updates without duplication", async ({
     task.getByRole("button", { name: "Save Changes" }),
   ).toBeVisible();
 
-  await expect(
-    task.getByRole("combobox", { name: "Course" }),
-  ).toBeDisabled();
+  await expect(task.getByRole("combobox", { name: "Course" })).toBeDisabled();
 
   expect(backend.tasks.size).toBe(1);
 
@@ -168,30 +162,31 @@ test("M8.2: academic task saves and updates without duplication", async ({
 
   await page.reload();
 
-  await expect(
-    page.getByRole("textbox", { name: "Task title" }),
-  ).toHaveValue("Playwright Test Task");
+  await expect(page.getByRole("textbox", { name: "Task title" })).toHaveValue(
+    "Playwright Test Task",
+  );
 
-  await page.getByRole("textbox", { name: "Task title" })
+  await page
+    .getByRole("textbox", { name: "Task title" })
     .fill("Playwright Test Task Updated");
 
   await page.getByRole("button", { name: "Save Changes" }).click();
 
-  await expect.poll(
-    () => backend.tasks.get(taskId)?.title,
-  ).toBe("Playwright Test Task Updated");
+  await expect
+    .poll(() => backend.tasks.get(taskId)?.title)
+    .toBe("Playwright Test Task Updated");
 
   expect(backend.tasks.size).toBe(1);
 
   await page.reload();
 
-  await expect(
-    page.getByRole("textbox", { name: "Task title" }),
-  ).toHaveValue("Playwright Test Task Updated");
+  await expect(page.getByRole("textbox", { name: "Task title" })).toHaveValue(
+    "Playwright Test Task Updated",
+  );
 
-  await expect(
-    page.getByRole("button", { name: "Remove Draft" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove Draft" })).toHaveCount(
+    0,
+  );
 });
 
 test("M8.2: availability saves and updates without duplication", async ({
@@ -203,11 +198,9 @@ test("M8.2: availability saves and updates without duplication", async ({
 
   await page.getByRole("button", { name: "Add Availability" }).click();
 
-  await page.getByLabel("Available from")
-    .fill("2026-11-12T18:00");
+  await page.getByLabel("Available from").fill("2026-11-12T18:00");
 
-  await page.getByLabel("Available until")
-    .fill("2026-11-12T20:00");
+  await page.getByLabel("Available until").fill("2026-11-12T20:00");
 
   await page.getByRole("button", { name: "Save Availability" }).click();
 
@@ -221,34 +214,33 @@ test("M8.2: availability saves and updates without duplication", async ({
 
   await page.reload();
 
-  await expect(
-    page.getByLabel("Available until"),
-  ).toHaveValue("2026-11-12T20:00");
+  await expect(page.getByLabel("Available until")).toHaveValue(
+    "2026-11-12T20:00",
+  );
 
-  await page.getByLabel("Available until")
-    .fill("2026-11-12T20:01");
+  await page.getByLabel("Available until").fill("2026-11-12T20:01");
 
   await page.getByRole("button", { name: "Save Changes" }).click();
 
-  const expectedEndUtc = await page.evaluate(
-    () => new Date("2026-11-12T20:01").toISOString(),
+  const expectedEndUtc = await page.evaluate(() =>
+    new Date("2026-11-12T20:01").toISOString(),
   );
 
-  await expect.poll(
-    () => backend.availability.get(windowId)?.interval.end_at,
-  ).toBe(expectedEndUtc);
+  await expect
+    .poll(() => backend.availability.get(windowId)?.interval.end_at)
+    .toBe(expectedEndUtc);
 
   await page.reload();
 
-  await expect(
-    page.getByLabel("Available until"),
-  ).toHaveValue("2026-11-12T20:01");
+  await expect(page.getByLabel("Available until")).toHaveValue(
+    "2026-11-12T20:01",
+  );
 
   expect(backend.availability.size).toBe(1);
 
-  await expect(
-    page.getByRole("button", { name: "Remove Draft" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove Draft" })).toHaveCount(
+    0,
+  );
 });
 
 test("M8.2: commitment saves and updates without duplication", async ({
@@ -264,9 +256,11 @@ test("M8.2: commitment saves and updates without duplication", async ({
     has: page.getByRole("textbox", { name: "Commitment title" }),
   });
 
-  await commitment.getByRole("textbox", {
-    name: "Commitment title",
-  }).fill("Playwright Work Shift");
+  await commitment
+    .getByRole("textbox", {
+      name: "Commitment title",
+    })
+    .fill("Playwright Work Shift");
 
   await commitment.getByLabel("Starts").fill("2026-11-12T15:00");
   await commitment.getByLabel("Ends").fill("2026-11-12T17:00");
@@ -275,9 +269,11 @@ test("M8.2: commitment saves and updates without duplication", async ({
     commitment.getByRole("checkbox", { name: /Confirmed/ }),
   ).toBeChecked();
 
-  await commitment.getByRole("button", {
-    name: "Save Commitment",
-  }).click();
+  await commitment
+    .getByRole("button", {
+      name: "Save Commitment",
+    })
+    .click();
 
   await expect(
     commitment.getByRole("button", { name: "Save Changes" }),
@@ -299,35 +295,41 @@ test("M8.2: commitment saves and updates without duplication", async ({
     reloaded.getByRole("textbox", { name: "Commitment title" }),
   ).toHaveValue("Playwright Work Shift");
 
-  await reloaded.getByRole("textbox", {
-    name: "Commitment title",
-  }).fill("Playwright Work Shift Updated");
+  await reloaded
+    .getByRole("textbox", {
+      name: "Commitment title",
+    })
+    .fill("Playwright Work Shift Updated");
 
-  await reloaded.getByRole("checkbox", {
-    name: /Confirmed/,
-  }).uncheck();
+  await reloaded
+    .getByRole("checkbox", {
+      name: /Confirmed/,
+    })
+    .uncheck();
 
   await reloaded.getByLabel("Ends").fill("2026-11-12T17:15");
 
-  const expectedEndUtc = await page.evaluate(
-    () => new Date("2026-11-12T17:15").toISOString(),
+  const expectedEndUtc = await page.evaluate(() =>
+    new Date("2026-11-12T17:15").toISOString(),
   );
 
-  await reloaded.getByRole("button", {
-    name: "Save Changes",
-  }).click();
+  await reloaded
+    .getByRole("button", {
+      name: "Save Changes",
+    })
+    .click();
 
-  await expect.poll(
-    () => backend.commitments.get(commitmentId)?.title,
-  ).toBe("Playwright Work Shift Updated");
+  await expect
+    .poll(() => backend.commitments.get(commitmentId)?.title)
+    .toBe("Playwright Work Shift Updated");
 
-  await expect.poll(
-    () => backend.commitments.get(commitmentId)?.confirmed,
-  ).toBe(false);
+  await expect
+    .poll(() => backend.commitments.get(commitmentId)?.confirmed)
+    .toBe(false);
 
-  await expect.poll(
-    () => backend.commitments.get(commitmentId)?.interval.end_at,
-  ).toBe(expectedEndUtc);
+  await expect
+    .poll(() => backend.commitments.get(commitmentId)?.interval.end_at)
+    .toBe(expectedEndUtc);
 
   expect(backend.commitments.size).toBe(1);
 
@@ -345,11 +347,9 @@ test("M8.2: commitment saves and updates without duplication", async ({
     saved.getByRole("checkbox", { name: /Confirmed/ }),
   ).not.toBeChecked();
 
-  await expect(
-    saved.getByLabel("Ends"),
-  ).toHaveValue("2026-11-12T17:15");
+  await expect(saved.getByLabel("Ends")).toHaveValue("2026-11-12T17:15");
 
-  await expect(
-    saved.getByRole("button", { name: "Remove Draft" }),
-  ).toHaveCount(0);
+  await expect(saved.getByRole("button", { name: "Remove Draft" })).toHaveCount(
+    0,
+  );
 });

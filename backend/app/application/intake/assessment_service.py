@@ -68,6 +68,7 @@ class AssessmentService:
             raise AssessmentAlreadyConfirmed("Confirmed assessments cannot be edited")
 
         updated = replace(assessment, course_id=existing.course_id, confirmed=False)
+        self._repository.save_for_student(student_id, updated)
 
         return updated
 

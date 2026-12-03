@@ -13,7 +13,11 @@ from app.api.v1.planning_demo import router as planning_demo_router
 from app.api.v1.courses import router as courses_router
 from app.api.v1.resources import router as resources_router
 from app.api.v1.assessments import router as assessments_router
+from app.api.v1.syllabus import router as syllabus_router
 from app.api.v1.scheduling_inputs import router as scheduling_inputs_router
+from app.api.v1.session_reporting import router as session_reporting_router
+from app.api.v1.recovery_preview import router as recovery_preview_router
+from app.api.v1.study_plan_revisions import router as study_plan_revisions_router
 
 from app.api.v1.persistent_planning import (
     router as persistent_planning_router,
@@ -49,9 +53,13 @@ def create_app() -> FastAPI:
     application.include_router(persistent_planning_router)
     application.include_router(reminder_preferences_router)
     application.include_router(analytics_router)
+    application.include_router(session_reporting_router)
+    application.include_router(recovery_preview_router)
+    application.include_router(study_plan_revisions_router)
     application.include_router(courses_router)
     application.include_router(resources_router)
     application.include_router(assessments_router)
+    application.include_router(syllabus_router)
     application.include_router(scheduling_inputs_router)
     application.include_router(api_router)
 

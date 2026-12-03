@@ -23,12 +23,14 @@ from app.domain.planning.academic_task import AcademicTask
 from app.domain.planning.availability import AvailabilityWindow
 from app.domain.planning.commitment import Commitment
 from app.domain.planning.time_interval import TimeInterval
-from app.infrastructure.models.student import StudentRecord
 from app.infrastructure.repositories.scheduling_inputs_repository import (
     SqlAlchemySchedulingInputsRepository,
 )
 from app.infrastructure.repositories.scheduling_inputs_writer import (
     SqlAlchemySchedulingInputsWriter,
+)
+from app.infrastructure.student_transaction_lock import (
+    lock_student_for_update,
 )
 
 
@@ -39,8 +41,8 @@ router = APIRouter(
 
 
 def _ensure_student(session: Session, student_id: UUID) -> None:
-    """Require an existing authenticated student record."""
-    if session.get(StudentRecord, student_id) is None:
+    """Lock the authenticated student before an input mutation."""
+    if not lock_student_for_update(session, student_id):
         raise HTTPException(
             status_code=404,
             detail="Student record not found.",

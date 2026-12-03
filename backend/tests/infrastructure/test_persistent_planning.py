@@ -25,6 +25,13 @@ from app.infrastructure.models.course import CourseRecord
 from app.infrastructure.models.student import StudentRecord
 from app.infrastructure.models.study_block import StudyBlockRecord
 from app.infrastructure.models.study_plan import StudyPlanRecord
+from app.infrastructure.models.study_plan_revision import (
+    StudyPlanRevisionBlockRecord,
+    StudyPlanRevisionRecord,
+)
+from app.infrastructure.models.study_session_report import (
+    StudySessionReportRecord,
+)
 from app.infrastructure.repositories.scheduling_inputs_repository import (
     SqlAlchemySchedulingInputsRepository,
 )
@@ -294,6 +301,25 @@ def test_generated_plan_survives_commit_and_new_connection():
             # 4. Remove only this test's committed records.
             # Delete children before their referenced parents.
             with engine.begin() as cleanup:
+                # Plan saves also write revision history (FA2 M9); remove it first.
+                revisions = select(StudyPlanRevisionRecord.id).where(
+                    StudyPlanRevisionRecord.plan_id == plan_id
+                )
+                cleanup.execute(
+                    delete(StudySessionReportRecord).where(
+                        StudySessionReportRecord.revision_id.in_(revisions)
+                    )
+                )
+                cleanup.execute(
+                    delete(StudyPlanRevisionBlockRecord).where(
+                        StudyPlanRevisionBlockRecord.revision_id.in_(revisions)
+                    )
+                )
+                cleanup.execute(
+                    delete(StudyPlanRevisionRecord).where(
+                        StudyPlanRevisionRecord.plan_id == plan_id
+                    )
+                )
                 cleanup.execute(
                     delete(StudyBlockRecord).where(
                         StudyBlockRecord.plan_id == plan_id

@@ -1,5 +1,7 @@
 # TimeWise — Architectural Release Integrated-Source Status
 
+> **Later S25 validation on November 17:** The `de5af28` material below is a historical *source-only* checkpoint, not the final local stabilization state. FA1 persistent assessment CRUD and confirmation-to-FA2 task creation are now implemented in the later `0769ac63` baseline, and the edit persistence bug is fixed on the unmerged stabilization branch. Local verification: **417 backend passed, 14 skipped; 43 Playwright passed; frontend build passed; local PostgreSQL at `a4f7c2e91b3d` with 43 resources; assessment edits survived refresh; feedback retrieval succeeded**. The latest saved plan had **0 blocks**; full nonzero-block current-input acceptance, owner sign-off and independent-user evaluation remain pending. Refer to [S25 validation](S25_VALIDATION_2026-11-17.md) before citing any older implementation-state table below.
+
 **Course:** Sheridan College INFO 49635 — Capstone
 **Checkpoint:** November 17, 2026
 **Source:** clean `develop` at `de5af28eb0b6f81305e31d96d673d4ac5e4f12ea`
