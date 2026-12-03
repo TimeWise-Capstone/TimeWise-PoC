@@ -271,16 +271,21 @@ def test_plan_adherence_returns_zero_ratio_when_nothing_scheduled(api):
 def test_study_streak_counts_consecutive_days_with_blocks(api):
     client, engine = api
     now = datetime.now(timezone.utc)
+    # noon UTC so the test is stable regardless of wall-clock time of day
+    noon_today = datetime.combine(
+        now.date(), datetime.min.time().replace(hour=12),
+        tzinfo=timezone.utc,
+    )
 
     with Session(engine) as session, session.begin():
         plan = _make_plan(session, generated_at=now)
         task = _make_task(session, estimated=60, remaining=60)
         for days_ago in (0, 1, 2):
-            start = now - timedelta(days=days_ago, hours=4)
+            start = noon_today - timedelta(days=days_ago)
             _make_block(session, plan, task,
                         start=start, end=start + timedelta(hours=1))
         # one isolated older day inside the 30-day window
-        start = now - timedelta(days=10)
+        start = noon_today - timedelta(days=10)
         _make_block(session, plan, task,
                     start=start, end=start + timedelta(hours=1))
 
