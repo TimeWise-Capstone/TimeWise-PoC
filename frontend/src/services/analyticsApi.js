@@ -11,9 +11,10 @@ import { getAccessToken } from "./authClient.js";
 const ROOT = "/api/v1/analytics";
 
 function withAuth(options) {
-  const headers = new Headers(options.headers || {});
   const token = getAccessToken();
-  if (token && !headers.has("Authorization")) {
+  if (!token) return options;
+  const headers = new Headers(options.headers || {});
+  if (!headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
   return { ...options, headers };
