@@ -10,6 +10,12 @@ const isLocalDemo =
 export default defineConfig({
   plugins: [react()],
 
+  // Only a true/false flag reaches the browser, never the token.
+  // It is false in production builds and CI, so Auth0 stays required.
+  define: {
+    __TIMEWISE_LOCAL_DEMO__: JSON.stringify(isLocalDemo),
+  },
+
   server: {
     // Keep the authenticated development proxy on this computer.
     host: "127.0.0.1",
