@@ -52,7 +52,10 @@ async function sha256Base64Url(text) {
 function redirectUri() {
   return `${window.location.origin}${REDIRECT_PATH}`;
 }
-
+export function getAccessToken() {
+  if (typeof sessionStorage === "undefined") return null;
+  const token = sessionStorage.getItem(STORAGE_TOKEN);
+  
 export function getAccessToken() {
   const token = sessionStorage.getItem(STORAGE_TOKEN);
   const expiresAt = Number(sessionStorage.getItem(STORAGE_EXPIRES) || 0);
