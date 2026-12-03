@@ -187,3 +187,29 @@ def test_service_puts_exact_and_semantic_match_first() -> None:
         RECURSION.id,
         RECURSIVE_SQL.id,
     ]
+
+
+class CountingEmbedder(FakeEmbedder):
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def embed(self, texts: Sequence[str]) -> list[Sequence[float]]:
+        self.calls.append(list(texts))
+        return super().embed(texts)
+
+
+def test_service_embeds_catalog_in_one_batch() -> None:
+    embedder = CountingEmbedder()
+    catalog = (RECURSIVE_SQL, GRAPHS, RECURSION, STUDY)
+    service = RecommendResources(
+        FakeCatalog(*catalog),
+        NoContextReader(),
+        HybridRankingStrategy(EmbeddingRankingStrategy(embedder)),
+    )
+
+    service.recommend(STUDENT_ID, RecommendationRequest(topic="recursion"))
+    service.recommend(STUDENT_ID, RecommendationRequest(topic="graphs"))
+
+    # One batch for the catalogue, then one call per new query.
+    assert len(embedder.calls[0]) == len(catalog)
+    assert embedder.calls[1:] == [["recursion"], ["graphs"]]

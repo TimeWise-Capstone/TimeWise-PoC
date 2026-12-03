@@ -43,6 +43,13 @@ class RecommendResources:
         context_terms = self._load_context_terms(student_id, request)
         resources = self._catalog.list_active()
 
+        # Strategies with a prepare step (embeddings) process the whole
+        # catalogue in one batch instead of one resource at a time.
+        prepare = getattr(self._strategy, "prepare", None)
+
+        if prepare is not None:
+            prepare(resources)
+
         ranked: list[Recommendation] = []
 
         for resource in resources:
