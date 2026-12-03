@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.infrastructure.database import DatabaseEngineManager
+from app.infrastructure.resource_ranking import ResourceRankingManager
 from app.security.oidc_runtime import OIDCVerifierManager
 
 from app.api.v1.router import api_router
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     )
     application.state.database_engine_manager = DatabaseEngineManager()
     application.state.oidc_verifier_manager = OIDCVerifierManager()
+    application.state.resource_ranking_manager = ResourceRankingManager()
     if (
         os.environ.get("TIMEWISE_ENVIRONMENT") == "development"
         and os.environ.get("TIMEWISE_AUTH_MODE") == "local-demo"
