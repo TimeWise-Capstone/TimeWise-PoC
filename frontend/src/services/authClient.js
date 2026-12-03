@@ -18,6 +18,17 @@
 const DOMAIN = import.meta.env?.VITE_AUTH0_DOMAIN || "";
 const CLIENT_ID = import.meta.env?.VITE_AUTH0_CLIENT_ID || "";
 const AUDIENCE = import.meta.env?.VITE_AUTH0_AUDIENCE || "";
+// Default to the local-demo bypass during `npm run dev`; production
+// builds (and any explicit VITE_AUTH_MODE=oidc) fall back to the real
+// Auth0 flow.
+const AUTH_MODE = import.meta.env?.VITE_AUTH_MODE
+  || (import.meta.env?.DEV ? "local-demo" : "");
+const LOCAL_DEMO = AUTH_MODE === "local-demo";
+// A 32+ char placeholder that satisfies RequireAuth and withAuth. The
+// Vite dev proxy overwrites the Authorization header with the real
+// TIMEWISE_DEMO_TOKEN before the request reaches FastAPI, so this
+// string is never trusted server-side.
+const LOCAL_DEMO_TOKEN = "local-demo-" + "placeholder".repeat(3);
 const REDIRECT_PATH = "/auth/callback";
 
 const STORAGE_TOKEN = "timewise.auth.access_token";
@@ -53,6 +64,7 @@ function redirectUri() {
   return `${window.location.origin}${REDIRECT_PATH}`;
 }
 export function getAccessToken() {
+  if (LOCAL_DEMO) return LOCAL_DEMO_TOKEN;
   if (typeof sessionStorage === "undefined") return null;
   const token = sessionStorage.getItem(STORAGE_TOKEN);
   const expiresAt = Number(sessionStorage.getItem(STORAGE_EXPIRES) || 0);
@@ -67,6 +79,10 @@ export function isAuthenticated() {
 }
 
 export async function beginLogin() {
+  if (LOCAL_DEMO) {
+    window.location.assign("/");
+    return;
+  }
   assertConfigured();
   const verifier = randomUrlSafe(32);
   const challenge = await sha256Base64Url(verifier);
@@ -133,11 +149,17 @@ export async function completeLogin(searchParams) {
 }
 
 export function logout() {
-  sessionStorage.removeItem(STORAGE_TOKEN);
-  sessionStorage.removeItem(STORAGE_EXPIRES);
-  sessionStorage.removeItem(STORAGE_VERIFIER);
-  sessionStorage.removeItem(STORAGE_STATE);
+  if (typeof sessionStorage !== "undefined") {
+    sessionStorage.removeItem(STORAGE_TOKEN);
+    sessionStorage.removeItem(STORAGE_EXPIRES);
+    sessionStorage.removeItem(STORAGE_VERIFIER);
+    sessionStorage.removeItem(STORAGE_STATE);
+  }
 
+  if (LOCAL_DEMO) {
+    window.location.assign(window.location.origin);
+    return;
+  }
   if (!DOMAIN || !CLIENT_ID) {
     return;
   }
