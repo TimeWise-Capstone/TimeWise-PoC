@@ -10,6 +10,7 @@ from app.infrastructure.orm_base import Base
 
 from app.infrastructure.models import (  # noqa: F401
     academic_task,
+    account_registration_event,
     assessment,
     availability,
     commitment,
