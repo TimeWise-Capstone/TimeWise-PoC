@@ -679,12 +679,12 @@ export default function Dashboard() {
                 </>
             )}
 
-            {/* VIEW 2: STUDY REMINDER SETTINGS (preview only) */}
+            {/* VIEW 2: STUDY REMINDER SETTINGS (persisted preferences) */}
             {activeTab === 'reminders' && (
                 <>
                     <h1>Study Reminder Settings</h1>
                     <div className="subtext">
-                        A preview of planned reminder options for scheduled study blocks.
+                        Choose how far ahead and where you want reminders for scheduled study blocks. Preferences are saved to your account.
                     </div>
 
                     <div className="panel" style={{ maxWidth: '750px', marginTop: '20px' }}>
