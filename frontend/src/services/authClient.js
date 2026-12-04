@@ -24,6 +24,13 @@ const STORAGE_TOKEN = "timewise.auth.access_token";
 const STORAGE_EXPIRES = "timewise.auth.expires_at";
 const STORAGE_VERIFIER = "timewise.auth.pkce_verifier";
 const STORAGE_STATE = "timewise.auth.state";
+const STORAGE_INTENT = "timewise.auth.intent";
+const STORAGE_RETURN_TO = "timewise.auth.return_to";
+
+// One token exchange per authorization code. React StrictMode runs the
+// callback effect twice in development, and the second run would otherwise
+// find the PKCE state already consumed and report a false failure.
+let pendingExchange = null;
 
 function assertConfigured() {
   if (!DOMAIN || !CLIENT_ID || !AUDIENCE) {
@@ -66,7 +73,21 @@ export function isAuthenticated() {
   return getAccessToken() !== null;
 }
 
-export async function beginLogin() {
+function safeReturnTo(value) {
+  // Only same-app paths; never an absolute or protocol-relative URL.
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
+    return "/";
+  }
+  return value;
+}
+
+/**
+ * Redirect to Auth0 Universal Login.
+ *   signup:   open the sign-up screen; the callback then creates the
+ *             TimeWise account with POST /api/v1/account.
+ *   returnTo: in-app path to land on after sign-in.
+ */
+export async function beginLogin({ signup = false, returnTo = "/" } = {}) {
   assertConfigured();
   const verifier = randomUrlSafe(32);
   const challenge = await sha256Base64Url(verifier);
@@ -74,6 +95,8 @@ export async function beginLogin() {
 
   sessionStorage.setItem(STORAGE_VERIFIER, verifier);
   sessionStorage.setItem(STORAGE_STATE, state);
+  sessionStorage.setItem(STORAGE_INTENT, signup ? "signup" : "login");
+  sessionStorage.setItem(STORAGE_RETURN_TO, safeReturnTo(returnTo));
 
   const params = new URLSearchParams({
     response_type: "code",
@@ -85,12 +108,43 @@ export async function beginLogin() {
     code_challenge: challenge,
     code_challenge_method: "S256",
   });
+  if (signup) {
+    params.set("screen_hint", "signup");
+  }
 
   window.location.assign(`https://${DOMAIN}/authorize?${params}`);
 }
 
-export async function completeLogin(searchParams) {
+/**
+ * Exchange the callback code for tokens. Resolves to
+ * { intent: "login" | "signup", returnTo } so the caller can finish
+ * account setup. Repeated calls for the same code share one exchange.
+ */
+export function completeLogin(searchParams) {
+  const code = searchParams.get("code");
+  if (pendingExchange && pendingExchange.code === code) {
+    return pendingExchange.promise;
+  }
+  const promise = exchangeCode(searchParams);
+  pendingExchange = { code, promise };
+  return promise;
+}
+
+async function exchangeCode(searchParams) {
   assertConfigured();
+  const intent = sessionStorage.getItem(STORAGE_INTENT) === "signup" ? "signup" : "login";
+  const returnTo = safeReturnTo(sessionStorage.getItem(STORAGE_RETURN_TO));
+  sessionStorage.removeItem(STORAGE_INTENT);
+  sessionStorage.removeItem(STORAGE_RETURN_TO);
+
+  const providerError = searchParams.get("error");
+  if (providerError) {
+    sessionStorage.removeItem(STORAGE_STATE);
+    sessionStorage.removeItem(STORAGE_VERIFIER);
+    const description = searchParams.get("error_description");
+    throw new Error(description || `Auth0 returned an error (${providerError}).`);
+  }
+
   const code = searchParams.get("code");
   const state = searchParams.get("state");
   const savedState = sessionStorage.getItem(STORAGE_STATE);
@@ -130,6 +184,7 @@ export async function completeLogin(searchParams) {
     STORAGE_EXPIRES,
     String(Date.now() + expiresIn * 1000),
   );
+  return { intent, returnTo };
 }
 
 export function logout() {
@@ -137,6 +192,9 @@ export function logout() {
   sessionStorage.removeItem(STORAGE_EXPIRES);
   sessionStorage.removeItem(STORAGE_VERIFIER);
   sessionStorage.removeItem(STORAGE_STATE);
+  sessionStorage.removeItem(STORAGE_INTENT);
+  sessionStorage.removeItem(STORAGE_RETURN_TO);
+  pendingExchange = null;
 
   if (!DOMAIN || !CLIENT_ID) {
     return;

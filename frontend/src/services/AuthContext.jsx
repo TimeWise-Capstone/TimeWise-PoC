@@ -30,10 +30,11 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const login = useCallback(async () => {
+  // options: { signup?: boolean, returnTo?: string }
+  const login = useCallback(async (options) => {
     setError(null);
     try {
-      await beginLogin();
+      await beginLogin(options);
     } catch (err) {
       setError(err.message || "Could not start Auth0 login.");
     }
@@ -42,8 +43,9 @@ export function AuthProvider({ children }) {
   const finishLogin = useCallback(async (searchParams) => {
     setError(null);
     try {
-      await completeLogin(searchParams);
+      const result = await completeLogin(searchParams);
       setAuthed(true);
+      return result;
     } catch (err) {
       setError(err.message || "Auth0 login did not complete.");
       setAuthed(false);

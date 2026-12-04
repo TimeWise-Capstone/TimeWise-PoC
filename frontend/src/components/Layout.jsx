@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { navItems } from "../pages.js";
+
+// See RequireAuth.jsx: true only for the local-demo dev server.
+const LOCAL_DEMO =
+  typeof __TIMEWISE_LOCAL_DEMO__ !== "undefined" && __TIMEWISE_LOCAL_DEMO__;
 
 export default function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -21,7 +25,11 @@ export default function Layout() {
         </NavLink>
 
         <div className="topbar-tools">
-          <span className="profile">Demo workspace</span>
+          {LOCAL_DEMO ? (
+            <span className="profile">Demo workspace</span>
+          ) : (
+            <Link className="profile" to="/logout">Sign out</Link>
+          )}
 
           <button
             type="button"
@@ -55,6 +63,10 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
+
+        {!LOCAL_DEMO && (
+          <Link className="nav-signout" to="/logout">Sign out</Link>
+        )}
 
         <div className="sidebar-footer">TimeWise · Preview</div>
       </aside>
