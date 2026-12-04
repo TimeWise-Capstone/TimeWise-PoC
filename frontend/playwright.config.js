@@ -26,5 +26,12 @@ export default defineConfig({
     url: "http://127.0.0.1:5173",
     reuseExistingServer: !process.env.CI,
     timeout: 60000,
+    // Placeholder Auth0 settings so the login flow can be exercised against
+    // mocked Auth0 endpoints (e2e/auth.spec.js). Nothing contacts a real tenant.
+    env: {
+      VITE_AUTH0_DOMAIN: "auth.timewise.test",
+      VITE_AUTH0_CLIENT_ID: "e2e-client-id",
+      VITE_AUTH0_AUDIENCE: "https://api.timewise.test",
+    },
   },
 });
