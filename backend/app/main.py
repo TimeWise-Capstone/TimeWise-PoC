@@ -27,6 +27,7 @@ from app.api.v1.reminder_preferences import (
     router as reminder_preferences_router,
 )
 from app.api.v1.analytics import router as analytics_router
+from app.api.v1.account import router as account_router
 
 @asynccontextmanager
 async def _app_lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
         and os.environ.get("TIMEWISE_AUTH_MODE") == "local-demo"
     ):
         application.include_router(planning_demo_router)
+    application.include_router(account_router)
     application.include_router(persistent_planning_router)
     application.include_router(reminder_preferences_router)
     application.include_router(analytics_router)
