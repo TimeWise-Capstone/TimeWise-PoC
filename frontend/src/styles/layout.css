@@ -242,3 +242,73 @@
     transition: none;
   }
 }
+
+/* FA3 in-app study reminders */
+.reminder-stack {
+  display: grid;
+  gap: var(--tw-space-2);
+  margin-bottom: var(--tw-space-4);
+}
+
+.reminder-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--tw-space-3);
+  padding: var(--tw-space-3) var(--tw-space-4);
+  background: #fff6dc;
+  border: 1px solid #d9b85c;
+  border-left-width: 4px;
+  border-radius: var(--tw-radius-sm);
+  color: var(--tw-ink);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.reminder-icon {
+  flex: 0 0 auto;
+  font-size: 18px;
+}
+
+.reminder-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.reminder-time {
+  color: var(--tw-ink-muted);
+}
+
+.reminder-link {
+  flex: 0 0 auto;
+  font-weight: 650;
+  color: var(--tw-ink);
+}
+
+.reminder-dismiss {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: var(--tw-radius-sm);
+  background: transparent;
+  color: var(--tw-ink-muted);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reminder-dismiss:hover,
+.reminder-dismiss:focus-visible {
+  border-color: #d9b85c;
+  color: var(--tw-ink);
+}
+
+@media (max-width: 600px) {
+  .reminder-banner {
+    flex-wrap: wrap;
+  }
+
+  .reminder-time {
+    display: block;
+  }
+}

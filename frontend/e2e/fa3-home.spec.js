@@ -72,6 +72,11 @@ async function openHome(page, overrides = {}) {
     "/api/v1/courses": ok(courses),
     "/api/v1/scheduling-inputs/tasks": ok(tasks),
     "/api/v1/planning/plans/latest": ok(plan),
+    // In-app reminders off so the banner does not change the overview.
+    "/api/v1/analytics/reminder-preferences": ok({
+      lead_time_minutes: 15, in_app_enabled: false,
+      email_summary_enabled: false, push_enabled: false,
+    }),
     ...overrides,
   };
   const requests = [];
@@ -103,6 +108,7 @@ test("FA3 home: overview shows saved data, not mock coursework", async ({ page }
 
   await expect(page.getByRole("heading", { name: "Good morning" })).toBeVisible();
   expect([...new Set(requests)].sort()).toEqual([
+    "GET /api/v1/analytics/reminder-preferences",
     "GET /api/v1/courses",
     "GET /api/v1/planning/plans/latest",
     "GET /api/v1/scheduling-inputs/tasks",
