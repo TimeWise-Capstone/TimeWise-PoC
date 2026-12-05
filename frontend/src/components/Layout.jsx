@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { navItems } from "../pages.js";
+import StudyReminderBanner from "./StudyReminderBanner.jsx";
 
 export default function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -60,6 +61,7 @@ export default function Layout() {
       </aside>
 
       <main className="content" id="main-content">
+        <StudyReminderBanner />
         <Outlet />
       </main>
     </div>

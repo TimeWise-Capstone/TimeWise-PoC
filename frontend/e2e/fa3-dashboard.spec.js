@@ -107,10 +107,50 @@ const plan = {
   ],
 };
 
+// FA3 analytics fixtures (backend-computed progress + persisted reminders).
+const adherence = {
+  scheduled_minutes: 720,
+  consumed_minutes: 270,
+  adherence_ratio: 0.375,
+  completed_tasks: 1,
+  total_tasks: 3,
+};
+
+const streak = {
+  current_day_streak: 2,
+  longest_day_streak: 4,
+  streak_window_days: 30,
+};
+
+const timeSummary = {
+  planned_total_minutes: 450,
+  actual_total_minutes: 270,
+  remaining_total_minutes: 180,
+  on_track: true,
+};
+
+const recoveryNotice = {
+  plan_generated_at: "2026-11-16T13:00:00Z",
+  has_reconciled_effort: false,
+  plan_is_stale: false,
+};
+
+const reminderPrefs = {
+  lead_time_minutes: 30,
+  in_app_enabled: true,
+  email_summary_enabled: false,
+  push_enabled: true,
+};
+
 const ALLOWED_PATHS = [
   "/api/v1/courses",
   "/api/v1/scheduling-inputs/tasks",
   "/api/v1/planning/plans/latest",
+  "/api/v1/analytics/plan-adherence",
+  "/api/v1/analytics/study-streak",
+  "/api/v1/analytics/study-time-summary",
+  "/api/v1/analytics/recovery-notice",
+  "/api/v1/analytics/reminder-preferences",
 ];
 
 function ok(body) {
@@ -126,10 +166,22 @@ async function openAnalytics(page, overrides = {}) {
     "/api/v1/courses": ok(courses),
     "/api/v1/scheduling-inputs/tasks": ok(tasks),
     "/api/v1/planning/plans/latest": ok(plan),
+    "/api/v1/analytics/plan-adherence": ok(adherence),
+    "/api/v1/analytics/study-streak": ok(streak),
+    "/api/v1/analytics/study-time-summary": ok(timeSummary),
+    "/api/v1/analytics/recovery-notice": ok(recoveryNotice),
+    "/api/v1/analytics/reminder-preferences": ok(reminderPrefs),
     ...overrides,
   };
   const requests = [];
+  const writes = [];
 
+  // Seed a signed-in session so the route guard passes whether or not
+  // the dev server runs in local-demo mode (CI never does).
+  await page.addInitScript(() => {
+    sessionStorage.setItem("timewise.auth.access_token", "test-access-token");
+    sessionStorage.setItem("timewise.auth.expires_at", "4102444800000"); // 2100-01-01
+  });
   await page.clock.setFixedTime(NOW);
 
   await page.route("**/api/v1/**", (route) => {
@@ -137,7 +189,12 @@ async function openAnalytics(page, overrides = {}) {
     const path = new URL(request.url()).pathname;
     requests.push(`${request.method()} ${path}`);
 
-    const response = request.method() === "GET" ? responses[path] : undefined;
+    let response = request.method() === "GET" ? responses[path] : undefined;
+    if (request.method() === "PUT" && path === "/api/v1/analytics/reminder-preferences") {
+      const body = JSON.parse(request.postData() || "{}");
+      writes.push({ path, body });
+      response = responses[`PUT ${path}`] ?? ok(body);
+    }
     if (!response) return route.abort();
 
     return route.fulfill({
@@ -148,6 +205,7 @@ async function openAnalytics(page, overrides = {}) {
   });
 
   await page.goto("/#/analytics");
+  requests.writes = writes;
   return requests;
 }
 
@@ -166,7 +224,10 @@ test("FA3: saved plan drives overview, priority queue and today's blocks", async
 
   await expect(page.getByRole("heading", { name: "Student Priority Dashboard" })).toBeVisible();
 
-  // Only the real, existing read endpoints are called.
+  // Wait for the analytics-backed Progress row before checking the request inventory.
+  await expect(stat(page, "Plan Adherence").locator(".stat-value")).toHaveText("38%");
+
+  // Only the known read endpoints are called; nothing is written on load.
   expect([...new Set(requests)].sort()).toEqual(ALLOWED_PATHS.map((p) => `GET ${p}`).sort());
 
   await expect(stat(page, "Next Deadline")).toContainText("Cloud lab");
@@ -191,8 +252,15 @@ test("FA3: saved plan drives overview, priority queue and today's blocks", async
   await expect(blocks.nth(2)).toContainText(/Nov 17, 1:30\sAM/);
   await expect(blocks.nth(2)).toContainText("1h today");
 
-  // No fabricated history or reminder claims.
-  await expect(page.locator("body")).not.toContainText(/streak|completed|preferences updated|reminder scheduled/i);
+  // Progress stats come from the analytics endpoints, not client-side guesses.
+  await expect(stat(page, "Plan Adherence")).toContainText("1 / 3 tasks complete");
+  await expect(stat(page, "Current Streak").locator(".stat-value")).toHaveText("2d");
+  await expect(stat(page, "Current Streak")).toContainText("Longest: 4d in last 30");
+  await expect(stat(page, "Actual vs Planned").locator(".stat-value")).toHaveText("4h 30m / 7h 30m");
+  await expect(stat(page, "Remaining Effort").locator(".stat-value")).toHaveText("3h");
+
+  // A fresh plan shows no recovery notice and nothing claims a reminder was sent.
+  await expect(page.locator("body")).not.toContainText(/study plan was generated on|reminder scheduled|reminder sent/i);
 });
 
 test("FA3: heatmap splits a block crossing midnight and flags heavy days", async ({ page }) => {
@@ -299,11 +367,40 @@ test("FA3: plan without blocks shows an empty-blocks state", async ({ page }) =>
   await expect(stat(page, "Scheduled Today").locator(".stat-value")).toHaveText("0m");
 });
 
-test("FA3: reminder settings are a disconnected preview", async ({ page }) => {
-  await openAnalytics(page);
+test("FA3: reminder settings load persisted preferences and save changes", async ({ page }) => {
+  const requests = await openAnalytics(page);
   await page.getByRole("button", { name: "Reminder Settings", exact: true }).click();
 
-  await expect(page.getByRole("status").filter({ hasText: "planned, not connected" })).toBeVisible();
-  await expect(page.getByLabel("Notification lead time")).toBeDisabled();
-  await expect(page.getByRole("button", { name: /save/i })).toHaveCount(0);
+  const leadTime = page.getByLabel("Notification lead time");
+  await expect(leadTime).toBeEnabled();
+  await expect(leadTime).toHaveValue("30");
+  await expect(page.getByLabel("In-app banner")).toBeChecked();
+  // Email and push are not delivered yet: shown as "Coming later", saved values kept.
+  await expect(page.getByLabel("Daily summary email")).toBeDisabled();
+  await expect(page.getByLabel("Daily summary email")).not.toBeChecked();
+  await expect(page.getByLabel("Mobile push notification")).toBeDisabled();
+  await expect(page.getByLabel("Mobile push notification")).toBeChecked();
+
+  await leadTime.selectOption("60");
+  await page.getByRole("button", { name: "Save preferences" }).click();
+
+  await expect(page.getByRole("status").filter({ hasText: "Preferences saved." })).toBeVisible();
+  expect(requests.writes).toEqual([{
+    path: "/api/v1/analytics/reminder-preferences",
+    body: {
+      lead_time_minutes: 60,
+      in_app_enabled: true,
+      email_summary_enabled: false,
+      push_enabled: true,
+    },
+  }]);
+});
+
+test("FA3: reminder preference load failure is reported", async ({ page }) => {
+  await openAnalytics(page, {
+    "/api/v1/analytics/reminder-preferences": fail(500, "Preferences unavailable."),
+  });
+  await page.getByRole("button", { name: "Reminder Settings", exact: true }).click();
+
+  await expect(page.getByRole("alert")).toContainText("Preferences unavailable.");
 });

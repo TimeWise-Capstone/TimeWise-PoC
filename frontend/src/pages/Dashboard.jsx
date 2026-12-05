@@ -13,12 +13,14 @@ import {
     saveReminderPreferences,
     getRecoveryNotice,
 } from '../services/analyticsApi';
+import { REMINDER_PREFS_CHANGED } from '../services/reminders.js';
 
 // FA3 — Student Experience & Analytics (Rowan McFaul).
 // Every figure on this page is derived from persisted TimeWise data:
 // saved courses, saved academic tasks and the latest saved study plan.
-// Session history, streaks and reminder delivery are not stored yet, so
-// they are never shown as real values.
+// Adherence, streaks and time totals come from the FA3 analytics API.
+// Reminders: in-app banners are delivered by StudyReminderBanner (shown on
+// every page); email and push are saved preferences only, not yet sent.
 //
 // The data loader, derivations and small display components below are
 // exported so MainDashboard.jsx (/) shows exactly the same numbers.
@@ -474,12 +476,14 @@ export default function Dashboard() {
         setPrefsStatus('saving');
         setPrefsMessage('');
         try {
-            await saveReminderPreferences({
+            const saved = await saveReminderPreferences({
                 lead_time_minutes: Number(leadTime),
                 in_app_enabled: channels.banner,
                 email_summary_enabled: channels.email,
                 push_enabled: channels.push,
             });
+            // Let the reminder banner pick up the new settings immediately.
+            window.dispatchEvent(new CustomEvent(REMINDER_PREFS_CHANGED, { detail: saved }));
             setPrefsStatus('saved');
             setPrefsMessage('Preferences saved.');
         } catch (err) {
@@ -679,12 +683,12 @@ export default function Dashboard() {
                 </>
             )}
 
-            {/* VIEW 2: STUDY REMINDER SETTINGS (preview only) */}
+            {/* VIEW 2: STUDY REMINDER SETTINGS (persisted preferences) */}
             {activeTab === 'reminders' && (
                 <>
                     <h1>Study Reminder Settings</h1>
                     <div className="subtext">
-                        A preview of planned reminder options for scheduled study blocks.
+                        Choose how far ahead and where you want reminders for scheduled study blocks. Preferences are saved to your account.
                     </div>
 
                     <div className="panel" style={{ maxWidth: '750px', marginTop: '20px' }}>
@@ -720,17 +724,23 @@ export default function Dashboard() {
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '14px' }}>
                                 {[
-                                    ['banner', 'In-app banner'],
-                                    ['email', 'Daily summary email'],
-                                    ['push', 'Mobile push notification'],
-                                ].map(([key, label]) => (
-                                    <label key={key}>
+                                    ['banner', 'In-app banner', 'Shown at the top of every TimeWise page before a study block starts.'],
+                                    ['email', 'Daily summary email', null],
+                                    ['push', 'Mobile push notification', null],
+                                ].map(([key, label, hint]) => (
+                                    <label key={key} style={hint ? undefined : { color: 'var(--tw-ink-muted)' }}>
                                         <input
                                             type="checkbox"
                                             checked={channels[key]}
+                                            disabled={!hint}
                                             onChange={(e) => setChannels({ ...channels, [key]: e.target.checked })}
                                         />{' '}
                                         {label}
+                                        {hint ? (
+                                            <span className="task-meta" style={{ display: 'block', marginLeft: '22px' }}>{hint}</span>
+                                        ) : (
+                                            <span className="badge" style={{ marginLeft: '8px' }}>Coming later</span>
+                                        )}
                                     </label>
                                 ))}
                             </div>
