@@ -97,6 +97,11 @@ async function mockPersistentApi(page, { initialSavedPlan = false, recoveryFailu
     if (method === "GET" && pathname === "/api/v1/scheduling-inputs/commitments") {
       return json(200, []);
     }
+    // FA3 reminder banner (every page) reads preferences; keep it quiet here.
+    if (method === "GET" && pathname === "/api/v1/analytics/reminder-preferences") {
+      return json(200, { lead_time_minutes: 15, in_app_enabled: false,
+        email_summary_enabled: false, push_enabled: false });
+    }
     if (method === "GET" && pathname === "/api/v1/planning/plans/latest") {
       if (recoveryFailure) return json(503, { detail: "Recovery unavailable" });
       return backend.latestPlan

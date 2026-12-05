@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 
 import { navItems } from "../pages.js";
+import StudyReminderBanner from "./StudyReminderBanner.jsx";
 
 // See RequireAuth.jsx: true only for the local-demo dev server.
 const LOCAL_DEMO =
@@ -72,6 +73,7 @@ export default function Layout() {
       </aside>
 
       <main className="content" id="main-content">
+        <StudyReminderBanner />
         <Outlet />
       </main>
     </div>
