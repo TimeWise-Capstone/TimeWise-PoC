@@ -77,3 +77,6 @@ docker-compose.local.yaml
 
 # FA4 embedding model cache (downloaded on first use, ~90 MB)
 **/.model_cache/
+
+# Local evaluation script results (FA4 ranking and effort comparisons)
+backend/scripts/*.csv
