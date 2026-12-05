@@ -21,7 +21,7 @@ Usage (from the backend folder):
     python -m scripts.compare_effort_estimators [output.csv]
 
 No database or network is needed. The default output is
-effort_estimator_comparison.csv beside the repo folder.
+effort_estimator_comparison.csv in this scripts folder.
 """
 
 import csv
@@ -52,9 +52,7 @@ STUDENTS = 200
 SEED = 49635
 NOW = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
 
-DEFAULT_OUTPUT = (
-    Path(__file__).resolve().parents[3] / "effort_estimator_comparison.csv"
-)
+DEFAULT_OUTPUT = Path(__file__).resolve().parent / "effort_estimator_comparison.csv"
 
 ESTIMATORS = {
     "pass_through": PassThroughEffortEstimator(),
