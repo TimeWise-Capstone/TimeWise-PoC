@@ -28,10 +28,8 @@ already in the model cache.
 # Edit these two settings.
 # ---------------------------------------------------------------------
 
-OUTPUT_CSV = (
-    r"C:\Users\zaraj\Desktop\school\Capstone\POC Architectural Release"
-    r"\ranking_comparison.csv"
-)
+# A file name is saved in this scripts folder. A full path also works.
+OUTPUT_CSV = "ranking_comparison.csv"
 
 INPUTS = {
     # input: titles that count as a correct recommendation
@@ -371,7 +369,7 @@ def main() -> None:
         ]
     )
 
-    output = Path(OUTPUT_CSV)
+    output = Path(__file__).resolve().parent / OUTPUT_CSV
     output.parent.mkdir(parents=True, exist_ok=True)
 
     # utf-8-sig so Excel opens it with the right encoding.
