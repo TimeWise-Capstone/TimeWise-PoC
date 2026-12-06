@@ -353,6 +353,8 @@ a.profile:hover {
   margin: var(--tw-space-6) 0 0;
   font-size: 13px;
   color: var(--tw-ink-muted);
+}
+
 /* FA3 in-app study reminders */
 .reminder-stack {
   display: grid;
