@@ -375,11 +375,13 @@ test("FA3: reminder settings load persisted preferences and save changes", async
   await expect(leadTime).toBeEnabled();
   await expect(leadTime).toHaveValue("30");
   await expect(page.getByLabel("In-app banner")).toBeChecked();
+  // Email and push are not delivered yet: shown as "Coming later", saved values kept.
+  await expect(page.getByLabel("Daily summary email")).toBeDisabled();
   await expect(page.getByLabel("Daily summary email")).not.toBeChecked();
+  await expect(page.getByLabel("Mobile push notification")).toBeDisabled();
   await expect(page.getByLabel("Mobile push notification")).toBeChecked();
 
   await leadTime.selectOption("60");
-  await page.getByLabel("Daily summary email").check();
   await page.getByRole("button", { name: "Save preferences" }).click();
 
   await expect(page.getByRole("status").filter({ hasText: "Preferences saved." })).toBeVisible();
@@ -388,7 +390,7 @@ test("FA3: reminder settings load persisted preferences and save changes", async
     body: {
       lead_time_minutes: 60,
       in_app_enabled: true,
-      email_summary_enabled: true,
+      email_summary_enabled: false,
       push_enabled: true,
     },
   }]);
