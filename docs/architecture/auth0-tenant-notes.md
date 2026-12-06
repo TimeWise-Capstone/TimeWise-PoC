@@ -40,7 +40,8 @@ The backend only needs the three operator-supplied values enforced by
 - `TIMEWISE_OIDC_AUDIENCE` -> the API Identifier from step 3 above.
 - `TIMEWISE_OIDC_JWKS_URI` -> `<issuer>.well-known/jwks.json`.
 
-See `backend/auth0.env.example` for a filled-out template.
+Put these in `backend/.env`. See the Auth0 section of
+`backend/.env.example` for the template.
 
 ## Why these settings
 

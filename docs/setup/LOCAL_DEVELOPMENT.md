@@ -86,35 +86,53 @@ otherwise.
 
 ## 4. Configure the local environment
 
-Copy the shared environment template.
+TimeWise uses up to three local files. The servers read them
+automatically, so nothing has to be loaded into the terminal.
+
+| File | Holds | Read by |
+| --- | --- | --- |
+| `.env` (repository root) | `TIMEWISE_POSTGRES_PASSWORD` | Docker Compose |
+| `backend/.env` | Mode switch, database URL, demo token and student, Auth0 (OIDC) settings | FastAPI, Alembic and the Vite dev server |
+| `frontend/.env` | `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`, `VITE_AUTH0_AUDIENCE` | Vite. Only needed for Auth0 login mode |
+
+Copy the templates.
 
 Windows:
 
 ```powershell
 Copy-Item .env.example .env
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env
 ```
 
 macOS / Linux:
 
 ```bash
 cp .env.example .env
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
 ```
 
-Open `.env` in a text editor and configure:
+If you already have a filled-in root `.env` from before, copy it
+to `backend/.env` instead. The extra variables do no harm.
 
-- TIMEWISE_POSTGRES_PASSWORD
+In the root `.env`, set `TIMEWISE_POSTGRES_PASSWORD`.
+
+In `backend/.env`, set:
+
 - TIMEWISE_DATABASE_URL
-- TIMEWISE_ENVIRONMENT
-- TIMEWISE_AUTH_MODE
 - TIMEWISE_DEMO_STUDENT_ID
 - TIMEWISE_DEMO_TOKEN
 
-The development authentication values must be:
+Keep the mode switch on demo mode for normal development:
 
 ```dotenv
 TIMEWISE_ENVIRONMENT=development
 TIMEWISE_AUTH_MODE=local-demo
 ```
+
+See the README's "Running locally: demo or Auth0 login" section
+for the Auth0 login mode.
 
 Use a unique random password, UUID, and token for your local
 workspace.
@@ -167,38 +185,21 @@ selects a different development student identity.
 Do not commit `.env`, reveal tokens in screenshots, or put the
 bearer token in any `VITE_` environment variable.
 
-### Load environment variables into your terminal
+### How the servers read these files
 
-FastAPI and the current Vite configuration use process environment
-variables. Creating `.env` alone is not enough.
+- FastAPI: started with `--env-file .env` from the `backend`
+  folder (Section 8).
+- Alembic: reads `TIMEWISE_DATABASE_URL` from `backend/.env`.
+- Vite dev server: reads the mode switch and demo token from
+  `backend/.env`, and the `VITE_AUTH0_*` values from
+  `frontend/.env`.
 
-Windows PowerShell, from the repository root:
+A variable set in the terminal still wins over the file. Older
+instructions that loaded `.env` into the terminal keep working,
+but they are no longer needed.
 
-```powershell
-Get-Content .env | ForEach-Object {
-    if ($_ -match '^\s*([A-Z][A-Z0-9_]*)=(.*)$') {
-        [Environment]::SetEnvironmentVariable(
-            $Matches[1],
-            $Matches[2],
-            "Process"
-        )
-    }
-}
-```
-
-macOS / Linux, from the repository root:
-
-```bash
-set -a
-source .env
-set +a
-```
-
-Use unquoted simple values in the `.env` file. Keep it local
+Use unquoted simple values in these files. Keep them local
 and private.
-
-Repeat this environment-loading step in each new terminal used
-to run a TimeWise service.
 
 ### Configure FA2 recovery acceptance
 
@@ -218,8 +219,10 @@ For macOS/Linux:
 
     export TIMEWISE_RECOVERY_SIGNING_KEY_HEX="$(backend/.venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')"
 
-Run this in the backend terminal after loading the normal
-environment and before starting FastAPI.
+Run this in the backend terminal before starting FastAPI.
+Alternatively, generate a key once and save it as
+`TIMEWISE_RECOVERY_SIGNING_KEY_HEX` in `backend/.env`, which keeps
+it stable across restarts.
 
 These commands generate a local-development signing key without
 printing it. Keep the key stable while reviewing and accepting
@@ -326,8 +329,8 @@ troubleshooting shortcut.
 
 ## 6. Apply database migrations
 
-Ensure PostgreSQL is running and TIMEWISE_DATABASE_URL is loaded
-into the current terminal.
+Ensure PostgreSQL is running and `TIMEWISE_DATABASE_URL` is set in
+`backend/.env`. Alembic reads it from there.
 
 Windows PowerShell:
 
@@ -376,6 +379,21 @@ the configured student UUID to exist in the students table.
 
 Run this step after migrations have completed.
 
+The commands below use the student UUID from your terminal. Read
+it from `backend/.env` first, from the repository root.
+
+Windows PowerShell:
+
+```powershell
+$env:TIMEWISE_DEMO_STUDENT_ID = (Select-String -Path backend\.env -Pattern '^TIMEWISE_DEMO_STUDENT_ID=(.+)$').Matches[0].Groups[1].Value.Trim()
+```
+
+macOS / Linux:
+
+```bash
+export TIMEWISE_DEMO_STUDENT_ID="$(sed -n 's/^TIMEWISE_DEMO_STUDENT_ID=//p' backend/.env)"
+```
+
 ### Fresh Compose-managed database
 
 Windows PowerShell:
@@ -419,8 +437,8 @@ credentials for this local-demo procedure.
 
 ## 8. Run the FastAPI backend
 
-Open a terminal at the repository root and load `.env` using
-Section 4.
+Open a terminal at the repository root. `--env-file .env` reads
+`backend/.env`, so no variables need to be loaded first.
 
 Windows PowerShell:
 
@@ -430,7 +448,8 @@ Push-Location backend
 .\.venv\Scripts\python.exe -m uvicorn `
     app.main:app `
     --host 127.0.0.1 `
-    --port 8000
+    --port 8000 `
+    --env-file .env
 ```
 
 macOS / Linux:
@@ -440,8 +459,12 @@ cd backend
 
 .venv/bin/python -m uvicorn app.main:app \
     --host 127.0.0.1 \
-    --port 8000
+    --port 8000 \
+    --env-file .env
 ```
+
+Add `--reload` to restart automatically when code changes.
+Restart the server after editing `backend/.env`.
 
 Keep this terminal running.
 
@@ -457,8 +480,9 @@ Authenticated endpoints require the development bearer token.
 
 ## 9. Run the React frontend
 
-Open a second terminal at the repository root and load `.env`
-using Section 4.
+Open a second terminal at the repository root. Vite reads the
+mode switch and demo token from `backend/.env` by itself.
+Restart Vite after editing `backend/.env` or `frontend/.env`.
 
 Then run:
 
@@ -628,10 +652,11 @@ verification. For backend identity contract and operator requirements, see
 ## 13. Daily development workflow
 
 1. Start Docker and ensure PostgreSQL is running.
-2. Open a backend terminal and load `.env`.
-3. Start FastAPI.
-4. Open a frontend terminal and load `.env`.
-5. Start Vite.
+2. Open a backend terminal and start FastAPI with `--env-file .env`.
+3. Open a frontend terminal and start Vite.
+4. To switch between demo and Auth0 login, edit the mode switch
+   in `backend/.env` and restart both servers.
+5. Run `alembic upgrade head` when new migrations arrive.
 6. Verify the health and authenticated course endpoints.
 7. Work on the assigned feature branch.
 8. Run relevant tests before committing.
