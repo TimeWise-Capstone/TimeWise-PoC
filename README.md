@@ -21,6 +21,73 @@ Concept (PoC), including the React frontend, FastAPI backend,
 database migrations, automated tests, and local development
 infrastructure.
 
+## Commands to run locally
+
+Frontend terminal (in the `TimeWise-PoC` root):
+
+```powershell
+npm run dev --prefix frontend
+```
+
+Backend terminal (in `TimeWise-PoC/backend`):
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --env-file .env
+```
+
+## Running locally: demo or Auth0 login
+
+First-time setup (dependencies, PostgreSQL, migrations, demo
+student) is in the [Local Development Guide](docs/setup/LOCAL_DEVELOPMENT.md).
+After that, the servers read their settings from `.env` files,
+so you do not need to load variables into the terminal.
+
+Backend terminal, from the repository root:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --env-file .env
+```
+
+Frontend terminal, from the repository root:
+
+```powershell
+npm run dev --prefix frontend
+```
+
+Open http://127.0.0.1:5173.
+
+### The mode switch
+
+Set the mode with two lines in `backend/.env`. The Vite dev
+server reads the same file, so the frontend always matches the
+backend. Restart both servers after changing it.
+
+The values only work as pairs:
+
+| Mode | `TIMEWISE_ENVIRONMENT` | `TIMEWISE_AUTH_MODE` |
+|---|---|---|
+| Demo, no login | `development` | `local-demo` |
+| Real Auth0 login | `production` or `staging` | `oidc` |
+
+Any other combination returns 503 "authentication is not
+configured". For example, `development` + `oidc` does not work.
+
+- **Demo mode** skips the login screen. Every request acts as
+  the single demo student in `TIMEWISE_DEMO_STUDENT_ID`.
+- **Auth0 login mode** shows the real Auth0 login page. It also
+  needs the `TIMEWISE_OIDC_*` values in `backend/.env` and the
+  `VITE_AUTH0_*` values in `frontend/.env`. Ask the Auth0 tenant
+  owner for these.
+
+> **Use Auth0 login mode with caution.** It is not a sandbox.
+> "Create account" creates a real user in the team's Auth0
+> tenant, and everything you enter is saved to your local
+> database under that account. If you sign in with the same
+> account again later, you get the same data back. Use a
+> dedicated test account, and delete test users in the Auth0
+> dashboard when you no longer need them.
+
 ## 1. Project Status
 
 **Last reviewed:** November 25, 2026 - M9.6.8 final FA2 validation on `feature/m9-fa2-adaptive-recovery`, commit `f404e880e61ff27076c5da908051724df9dcc024`. All 1,198 established regression cases passed freshly, the frontend production build passed, and a separate live React-FastAPI-PostgreSQL recovery journey passed. See the [FA2 technical completion record](docs/architecture/FA2_M9_COMPLETION_2026-11-25.md). Formal team and independent-user acceptance remain pending.
@@ -36,7 +103,7 @@ TimeWise is an integrated **local proof of concept**, not a completed or publicl
 | FA3 — Student Experience & Analytics (Rowan) | API-backed home/analytics dashboard, planned workload heatmap; applicable mocked Playwright tests passed in the 43-test run | Completion/adherence history and reminder delivery remain future work; full live multi-FA acceptance pending |
 | FA4 — Recommendations (Zain) | Authenticated recommendation/feedback endpoints, keyword ranking and fallback, 43-resource PostgreSQL catalogue, saved feedback and React page | Semantic embeddings, feedback-driven reranking, independent-user acceptance and full cross-FA demonstration remain outstanding |
 
-Shared infrastructure includes app-scoped SQLAlchemy engine/session lifecycle (S22), PostgreSQL same-student planning serialization (S23), and provider-neutral backend JWT/OIDC validation plus mapped student identities (S24). These **do not constitute** production sign-in, trusted account provisioning or cloud deployment. The unauthenticated demo planning endpoint is mounted only in explicit `development` + `local-demo` mode.
+Shared infrastructure includes app-scoped SQLAlchemy engine/session lifecycle (S22), PostgreSQL same-student planning serialization (S23), provider-neutral backend JWT/OIDC validation plus mapped student identities (S24), and Auth0 frontend sign-in with student self-registration (S24.8, S24.9). Auth0 sign-in has not been deployed to the cloud. The unauthenticated demo planning endpoint is mounted only in explicit `development` + `local-demo` mode.
 
 ### Architectural Release milestones
 
@@ -262,9 +329,11 @@ python -m venv backend/.venv
 npm ci --prefix frontend
 
 Copy-Item .env.example .env
+Copy-Item backend\.env.example backend\.env
 ```
 
-Configure `.env` according to the Local Development Guide
+Configure the root `.env` (PostgreSQL password) and
+`backend/.env` according to the Local Development Guide
 before starting any services.
 
 For a fresh database installation only:
@@ -278,9 +347,8 @@ If a PostgreSQL container is already running on port 5432,
 do not start a second database. Follow the existing-container
 procedure in the setup guide instead.
 
-You must also apply migrations, provision the development
-student and load the required environment variables before
-using the persistent APIs.
+You must also apply migrations and provision the development
+student before using the persistent APIs.
 
 ### Local development URLs
 
@@ -366,46 +434,54 @@ The complete 27-operation inventory is in the
 
 ## 8. Authentication Modes
 
-TimeWise supports two distinct backend modes:
+TimeWise has two authentication modes, selected by the mode switch
+in `backend/.env` (see "Running locally: demo or Auth0 login" above).
+Accounts and passwords live in Auth0. TimeWise never sees a password
+and stores no email or name.
 
-- **Local development:** Configured `development` + `local-demo` bearer
-  authentication using an existing demo student UUID.
-- **Backend OIDC foundation:** `staging`/`production` + `oidc` verifies
-  appropriately profiled RS256 access tokens against trusted configuration
-  and resolves `(issuer, subject)` through the `external_identities` table.
-  A missing mapping is denied; no automatic student provisioning occurs.
+### Demo mode (`development` + `local-demo`)
 
-The production frontend sign-in flow and real provider deployment are
-**not implemented**. This backend foundation is not an operational
-public sign-in service.
+- No login screen. The Vite dev server attaches a shared demo token
+  to every API call, and the backend maps it to the single student
+  in `TIMEWISE_DEMO_STUDENT_ID`.
+- Needs `TIMEWISE_DATABASE_URL`, `TIMEWISE_DEMO_STUDENT_ID` and
+  `TIMEWISE_DEMO_TOKEN` (random, at least 32 characters), plus the
+  demo student row in the `students` table.
+- The token stays in `backend/.env` and the Vite proxy. It never
+  reaches browser code and must never go in a `VITE_` variable.
+- For local development only. Never expose it on a network.
 
-Required settings include:
+### Auth0 login mode (`staging` or `production` + `oidc`)
 
-```text
-TIMEWISE_ENVIRONMENT=development
-TIMEWISE_AUTH_MODE=local-demo
-TIMEWISE_DEMO_STUDENT_ID=<local UUID>
-TIMEWISE_DEMO_TOKEN=<random secret>
-TIMEWISE_DATABASE_URL=<local PostgreSQL connection URL>
-```
+- **Login:** the React app sends the student to Auth0's hosted login
+  page (Authorization Code + PKCE, no client secret). It keeps the
+  returned access token in the browser tab's `sessionStorage` and sends
+  it as `Authorization: Bearer <token>` on every API call.
+- **Backend check:** every request verifies the token's signature
+  against Auth0's public keys (JWKS), plus its issuer, audience and
+  expiry. It then looks up the Auth0 user in `external_identities` to
+  find the TimeWise student. An unknown user gets 403.
+- **Account creation:** "Create account" opens Auth0's sign-up screen.
+  On return, `POST /api/v1/account` creates the TimeWise student and
+  its identity link, and logs it in `account_registration_events`.
+  This needs `TIMEWISE_SELF_REGISTRATION=enabled`. Otherwise accounts
+  are linked by hand with `python -m scripts.provision_auth0_identity`.
+- **Sessions:** the server keeps none. Each request is checked on its
+  own. Logging out clears the token and signs out of Auth0.
+- **Settings:** `TIMEWISE_OIDC_ISSUER`, `TIMEWISE_OIDC_AUDIENCE` and
+  `TIMEWISE_OIDC_JWKS_URI` in `backend/.env`, and `VITE_AUTH0_DOMAIN`,
+  `VITE_AUTH0_CLIENT_ID` and `VITE_AUTH0_AUDIENCE` in `frontend/.env`.
+  The Auth0 application must allow `http://127.0.0.1:5173/auth/callback`
+  as a callback URL for local use.
 
-The local Vite development proxy can attach the bearer token
-when forwarding API calls to FastAPI.
+Known gaps: refresh tokens are not stored, so a student signs in
+again when the access token expires. The token in `sessionStorage`
+can be read by scripts on the page.
 
-The token must remain outside React browser source code and
-must never be stored in a `VITE_` environment variable.
-
-This setup is intended only for development on the local
-computer. It is not production login or a public deployment security solution.
-
-Operator-supplied OIDC issuer, audience and JWKS URI are described in
-[the S24.6 integration guide](docs/architecture/S24.6-production-auth-integration.md);
-those values are **not** configured by a fresh local-demo installation.
-Production account provisioning, Authorization Code + PKCE frontend login,
-HTTPS, and a reviewed deployment migration remain separate requirements.
-The `external_identities` schema is introduced by Alembic revision
-`61bb8a94db37`, which must be applied to any intended deployment database
-before enabling production identity lookup.
+Details: [S24.8 Auth0 integration](docs/architecture/S24.8-auth0-integration.md),
+[S24.9 self-registration](docs/architecture/S24.9-student-self-registration.md),
+[Auth0 tenant notes](docs/architecture/auth0-tenant-notes.md) and
+[S24.6 backend identity contract](docs/architecture/S24.6-production-auth-integration.md).
 
 ## 9. Testing and Verification
 
@@ -539,7 +615,7 @@ The following remain **unimplemented or incompletely verified** at this checkpoi
 - FA2: explicit recovery acceptance, confirmation lead-time policy, accepted-plan composition, progress lineage, durable receipts and transactional persistence are implemented and locally validated. Manual study-block adjustment and autonomous recovery policies remain separate capabilities. Ordinary saved-plan regeneration remains distinct from recovery acceptance.
 - FA3: persisted completion/adherence histories and real reminders. The current seven-day heatmap is computed from **scheduled blocks**, not a claim of completed study time.
 - FA4: semantic embeddings and learned ranking from stored feedback remain unimplemented. Local PostgreSQL schema/catalog and feedback retrieval were verified, but full end-to-end and independent-user acceptance remain outstanding.
-- Shared: production frontend login (Authorization Code + PKCE), real IdP connection, trusted account provisioning, cloud operations and public deployment.
+- Shared: Auth0 login and self-registration are implemented but run only locally. Refresh tokens, cloud operations and public deployment remain outstanding.
 - Verification: M9.6.8 recorded 1,198 fresh passing regression cases, a successful production build and a separate successful live FA2 recovery journey. Independent-user acceptance, complete live cross-FA integration and formal team approval remain outstanding. Earlier M9 and S25 results remain historical evidence.
 
 This remains an integrated local PoC. Use the [current FA2 completion record](docs/architecture/FA2_M9_COMPLETION_2026-11-25.md) for M9.6 implementation claims and the [dated source status](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md) for historical Architectural Release claims.

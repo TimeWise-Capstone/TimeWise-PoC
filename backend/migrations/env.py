@@ -1,6 +1,9 @@
 from logging.config import fileConfig
 
 import os
+from pathlib import Path
+
+from dotenv import dotenv_values
 
 from app.infrastructure.database import create_database_engine
 
@@ -32,6 +35,15 @@ from alembic import context
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
+
+# Read the database URL from backend/.env so migrations run without
+# loading variables into the terminal. Only TIMEWISE_DATABASE_URL is
+# taken, and a value already set in the terminal wins.
+_env_file_url = dotenv_values(
+    Path(__file__).resolve().parents[1] / ".env"
+).get("TIMEWISE_DATABASE_URL")
+if _env_file_url and not os.environ.get("TIMEWISE_DATABASE_URL"):
+    os.environ["TIMEWISE_DATABASE_URL"] = _env_file_url
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
