@@ -180,3 +180,19 @@ test("callback with a mismatched state is rejected without a token exchange", as
   await expect(page.getByRole("alert")).toContainText("invalid state");
   expect(auth0.tokenRequests).toHaveLength(0);
 });
+
+test("signed-out visitors are sent to sign-in from every protected page", async ({ page }) => {
+  const apiCalls = [];
+  await page.route("**/api/v1/**", (route) => {
+    apiCalls.push(new URL(route.request().url()).pathname);
+    return route.abort();
+  });
+
+  for (const path of ["/", "/courses", "/study-plan", "/analytics", "/resources"]) {
+    await page.goto(`/#${path}`);
+    await expect(page).toHaveURL(/#\/login$/);
+    await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+  }
+  // No protected data is requested before sign-in.
+  expect(apiCalls).toEqual([]);
+});
