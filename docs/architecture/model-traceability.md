@@ -1,4 +1,289 @@
-# TimeWise — Architectural Release Model-to-Code Traceability
+# TimeWise - Model-to-Code Traceability
+
+**Project:** TimeWise | INFO 49635 - Computer Science Capstone
+
+**Release:** Elaboration Release Candidate
+
+**Last source review:** December 7, 2026
+
+The current section supersedes implementation-status statements
+in the historical Architectural Release records retained below.
+
+The shared Visual Paradigm VPository remains authoritative for
+formal requirements, architecture and detailed design models.
+Source implementation, automated verification, model reconciliation
+and formal acceptance are separate evidence categories.
+
+## Current Elaboration Traceability
+
+### 1. Software System Architecture
+
+TimeWise retains its four-layer modular-monolith architecture.
+The four functional areas represent logical responsibilities,
+not independently deployed microservices.
+
+| Logical layer | Responsibilities | Source location |
+| --- | --- | --- |
+| UI | Student navigation, intake, planning, revision history, progress reporting, recovery, analytics, recommendations and authentication | `frontend/src/` |
+| Application Logic | HTTP controllers, API schemas, use-case orchestration, application services and repository ports | `backend/app/api/v1/`, `backend/app/application/` |
+| Domain | Academic concepts, scheduling rules, priority scoring, allocation, progress reconciliation, resource and effort-estimation concepts | `backend/app/domain/` |
+| Infrastructure | Persistence, database lifecycle, migrations, transaction coordination, PDF extraction, embedding adapters and identity persistence | `backend/app/infrastructure/`, `backend/migrations/` |
+
+FastAPI provides the HTTP boundary within Application Logic.
+It is not a separate logical architecture layer.
+
+Authentication verification and recovery proposal signing
+are shared security responsibilities. Auth0 is an external
+identity provider.
+
+The authoritative top-level UML diagram is
+Software System Architecture.
+
+### 2. FA1 - Academic Intake
+
+| Responsibility | Source correspondence |
+| --- | --- |
+| Academic intake interface | `frontend/src/pages/AcademicIntake.jsx` |
+| Syllabus import interface | `frontend/src/components/SyllabusImport.jsx` |
+| Course management | `backend/app/api/v1/courses.py`, `backend/app/application/intake/course_service.py` |
+| Assessment management | `backend/app/api/v1/assessments.py`, `backend/app/application/intake/assessment_service.py` |
+| PDF extraction | `backend/app/api/v1/syllabus.py`, `backend/app/infrastructure/pdf_text.py` |
+| Syllabus interpretation | `backend/app/application/intake/syllabus_parser.py` |
+| Confirmed assessment handoff | `backend/app/application/planning/assessment_inputs.py`, `backend/app/application/planning/task_factory.py` |
+
+Courses and assessments are persisted and student-scoped.
+Course deletion is implemented but restricted when confirmed
+assessments or planned tasks prevent safe deletion.
+
+Text-based syllabus PDF extraction produces reviewable
+academic suggestions. Extraction does not automatically
+confirm assessments or establish an accepted study plan.
+
+Confirmed assessment handoff creates a deterministically
+identified FA2 academic task.
+
+Scanned-document OCR and unsupported document formats are
+outside the verified implementation scope.
+
+### 3. FA2 - Explainable Scheduling and Adaptive Recovery
+
+| Responsibility | Source correspondence |
+| --- | --- |
+| Planning interface | `frontend/src/pages/TaskPriority.jsx` |
+| Historical evidence presentation | `frontend/src/components/StudyPlanHistory.jsx` |
+| Session reporting | `frontend/src/components/StudySessionProgress.jsx` |
+| Recovery preview and confirmation | `frontend/src/components/StudyPlanRecoveryPreview.jsx` |
+| Planning API client | `frontend/src/services/planningApi.js` |
+| Persistent generation | `backend/app/api/v1/persistent_planning.py`, `backend/app/application/planning/persistent_planning.py` |
+| Scheduling inputs | `backend/app/api/v1/scheduling_inputs.py` |
+| Workflow orchestration | `backend/app/application/planning/planning_workflow.py`, `backend/app/application/planning/prioritize_tasks.py` |
+| Priority calculation and ranking | `backend/app/domain/planning/priority_engine.py`, `backend/app/domain/planning/task_ranking.py` |
+| Capacity and feasible allocation | `backend/app/domain/planning/capacity.py`, `backend/app/domain/planning/study_allocator.py` |
+| Original generation snapshots | `backend/app/application/planning/planning_snapshot.py`, `backend/app/api/v1/persistent_planning_adapter.py` |
+| Historical revision retrieval | `backend/app/api/v1/study_plan_revisions.py`, `backend/app/api/v1/study_plan_revisions_schemas.py` |
+| Persistent session reports | `backend/app/api/v1/session_reporting.py`, `backend/app/infrastructure/repositories/study_session_report_repository.py` |
+| Recovery orchestration | `backend/app/application/planning/recovery_orchestration.py`, `backend/app/application/planning/recovery_workflow.py` |
+| Proposal authentication and freshness | `backend/app/application/planning/recovery_proposal_token.py`, `backend/app/application/planning/recovery_proposal_freshness.py`, `backend/app/application/planning/recovery_token_issuance.py` |
+| Explicit recovery acceptance | `backend/app/api/v1/recovery_preview.py`, `backend/app/application/planning/recovery_acceptance_composition.py`, `backend/app/infrastructure/recovery_acceptance.py` |
+| Plan persistence and revision history | `backend/app/infrastructure/repositories/study_plan_repository.py`, `backend/app/infrastructure/repositories/study_plan_revision_reader.py` |
+| Transaction coordination | `backend/app/infrastructure/student_transaction_lock.py` |
+
+The deterministic planning workflow ranks incomplete tasks,
+considers available capacity and confirmed commitments,
+allocates feasible study blocks and identifies unallocated effort.
+
+Generated study plans and original planning explanations are
+persisted. Subsequent generation preserves historical revisions.
+
+Adaptive recovery previews are read-only. Explicit recovery
+acceptance independently revalidates the proposal and persists
+the accepted revision and reconciled remaining effort together.
+
+Initial study-plan acceptance before persistence and manual
+study-block adjustment remain outstanding requirements.
+
+Autonomous recovery policies are not established by the
+implemented student-initiated recovery workflow.
+
+#### Elaboration corrective traceability
+
+| Correction | Implemented behaviour | Model correspondence |
+| --- | --- | --- |
+| TIM-311 | HistoricalStudyPlanRevisionResponse inherits PersistedStudyPlanResponse. Original stored generation evidence is serialized and presented without recalculation. | UC47, API structural overview, Student Web Interface, behavioural overview and Study Plan History wireframe |
+| TIM-312 | New reports are validated against the archived block end and trusted UTC server time before insertion. | UC47 reporting constraints, Persistence and Data Access, reporting controller and behavioural annotation |
+| TIM-313 | RecoveryAcceptanceRoute sanitizes acceptance request-validation errors and returns HTTP 422 with Cache-Control: no-store. | UC47 acceptance constraints, API structural overview and behavioural annotation |
+
+Historical retrieval preserves saved revisions. Legacy revisions
+without original generation evidence explicitly indicate that
+explanations are unavailable.
+
+New session reports require the session to have ended and
+must satisfy:
+
+    session_end <= reported_at <= current_server_time
+
+Invalid reports are rejected without persistence or application
+of academic progress. Existing exact retries retain their
+established idempotent semantics.
+
+Malformed recovery acceptance requests do not execute the
+acceptance operation or apply recovery changes. Validation
+responses exclude submitted proposal tokens and raw validation
+details.
+
+The corrective requirements and design amendments have been
+reconciled during Elaboration. The updated wireframe replacement
+was reported complete by the FA2 owner.
+
+VPository publication and formal approval remain separate
+verification matters.
+
+Supporting documentation:
+
+- [Historical explanation validation](../testing/TIM-311-historical-explanation-retrieval.md)
+- [Temporal reporting validation](../testing/TIM-312-temporal-report-validation.md)
+- [Recovery validation protection](../testing/TIM-313-recovery-validation-redaction.md)
+- [API contract matrix](API_CONTRACT_MATRIX.md)
+- [FA2 wireframe inventory](../inception-reference/wireframes/FA2_WIREFRAMES.md)
+
+### 4. FA3 - Student Experience and Analytics
+
+| Responsibility | Source correspondence |
+| --- | --- |
+| Dashboard and home overview | `frontend/src/pages/Dashboard.jsx`, `frontend/src/pages/MainDashboard.jsx` |
+| Analytics client | `frontend/src/services/analyticsApi.js` |
+| Study-time, adherence, recovery notice, heatmap and streak metrics | `backend/app/api/v1/analytics.py` |
+| Reminder preference persistence | `backend/app/api/v1/reminder_preferences.py`, `backend/app/infrastructure/models/reminder_preference.py` |
+| In-app reminders | `frontend/src/components/StudyReminderBanner.jsx`, `frontend/src/services/reminders.js` |
+
+Analytics endpoints and persisted reminder preferences are
+implemented in source.
+
+Study-time consumption is calculated from estimated effort
+minus remaining effort.
+
+The activity-heatmap API derives its actual-minute field from
+elapsed scheduled blocks rather than confirmed session reports.
+The study-streak calculation uses scheduled study-block dates.
+
+These metrics must not be presented as direct measurements
+of confirmed completed study-session effort.
+
+In-app reminder functionality does not establish external
+notification delivery.
+
+Formal FA3 model review and acceptance remain the responsible
+functional-area owner's concern.
+
+### 5. FA4 - Personalization and Learning Resources
+
+| Responsibility | Source correspondence |
+| --- | --- |
+| Resource request interface | `frontend/src/pages/ResourceRequest.jsx` |
+| Recommendation client | `frontend/src/services/resourceApi.js` |
+| Recommendation and feedback APIs | `backend/app/api/v1/resources.py` |
+| Recommendation orchestration | `backend/app/application/resources/recommend_resources.py`, `backend/app/application/resources/record_feedback.py` |
+| Ranking strategies | `backend/app/application/resources/ranking.py`, `backend/app/application/resources/embedding_ranking.py`, `backend/app/application/resources/hybrid_ranking.py` |
+| Embedding adapter and fallback configuration | `backend/app/infrastructure/fastembed_embedder.py`, `backend/app/infrastructure/resource_ranking.py` |
+| Personalized effort-estimate API | `backend/app/api/v1/effort_estimates.py` |
+| Estimation application logic | `backend/app/application/estimation/` |
+| Effort-history retrieval | `backend/app/infrastructure/repositories/effort_history_reader.py` |
+
+Recommendation functionality supports keyword and hybrid
+semantic ranking, with keyword fallback when the embedding
+model cannot load.
+
+The personalized effort-estimation endpoint is read-only.
+It does not automatically replace a student's task estimate.
+
+The reviewed frontend does not contain an identified consumer
+of the effort-estimation response. Backend implementation
+must therefore be distinguished from a completed student-facing
+estimation workflow.
+
+Effort-history data is derived from confirmed study-session
+reports and associated task and revision information.
+Completed minutes bounded by planned session duration are
+not unrestricted measurements of actual elapsed study effort.
+
+See [FA4 effort-estimator contract](FA4_EFFORT_ESTIMATOR_CONTRACT.md).
+
+Formal FA4 model reconciliation and acceptance remain subject
+to functional-area owner review and integrated verification.
+
+### 6. Shared Identity, Security and Persistence
+
+| Responsibility | Source correspondence |
+| --- | --- |
+| Student authentication | `backend/app/api/v1/auth.py` |
+| Explicit account provisioning | `backend/app/api/v1/account.py` |
+| Provider-neutral token verification | `backend/app/security/oidc_tokens.py` |
+| Auth0 configuration | `backend/app/security/auth0_config.py` |
+| External identity mapping | `backend/app/infrastructure/repositories/external_identity_repository.py` |
+| Student registration | `backend/app/infrastructure/repositories/student_registration_repository.py` |
+| Frontend authentication | `frontend/src/services/AuthContext.jsx`, `frontend/src/services/authClient.js` |
+| Database lifecycle | `backend/app/infrastructure/database.py` |
+| ORM persistence | `backend/app/infrastructure/models/`, `backend/app/infrastructure/repositories/` |
+| Database migrations | `backend/migrations/` |
+
+Verified external identities resolve to internal student UUIDs.
+Protected functional-area APIs do not implicitly register
+unknown users. Explicit account creation is controlled by
+the dedicated registration endpoint and configuration.
+
+Local-demo authentication remains restricted to development.
+The unauthenticated demonstration planning endpoint is not
+mounted in ordinary OIDC configurations.
+
+Persistence covers students, courses, assessments, academic
+tasks, availability, commitments, study plans, study blocks,
+historical revisions, archived revision blocks, confirmed
+session reports, external identities, registration events,
+reminder preferences, learning resources and feedback.
+
+The three FA2 corrective implementations introduce no new
+database migration.
+
+### 7. Deployment and Verification Boundary
+
+The reviewed local runtime consists of React/Vite and FastAPI
+host processes connected to a Compose-managed PostgreSQL
+database. Auth0 supplies external identity services when
+OIDC mode is configured.
+
+Public cloud deployment and production operational readiness
+are not established by this source review.
+
+The three FA2 corrective implementations have passed their
+recorded targeted automated validation. Historical evidence
+retrieval and temporal reporting have also passed dedicated
+formal corrective retests.
+
+Consolidated integration validation, final Test Case status
+updates, pull-request review and corrective release closure
+remain outstanding.
+
+Historical test totals describe different execution scopes
+and must not be added together into a new passing total.
+
+Outstanding implementation or requirements boundaries include
+initial plan acceptance, manual block adjustment and the
+FA2-to-FA4 effort-history measurement limitation.
+
+Independent-user acceptance and formal cross-FA model
+approval remain separate responsibilities.
+
+---
+
+## Historical Architectural Release Traceability
+
+The following material preserves the original Architectural
+Release and M9 traceability records.
+
+Implementation-status statements, open checklists and source
+baselines below describe their respective historical checkpoints.
+Use the Elaboration section above for current implementation
+correspondence.
 
 > **S25 source/verification update (November 17):** This model-to-code table now reflects the FA1 assessment router and confirmation-to-FA2 task handoff. Local validation is recorded in [S25 validation](S25_VALIDATION_2026-11-17.md). Formal Visual Paradigm/model approval remains the FA owners responsibility.
 

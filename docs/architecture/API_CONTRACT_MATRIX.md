@@ -1,11 +1,11 @@
 # TimeWise — API Contracts and Cross-Functional Integration Matrix
 
-**Project:** TimeWise | INFO 49635 — Capstone Architectural Release
+**Project:** TimeWise | INFO 49635 — Capstone Elaboration Release Candidate
 **Document owner:** Nawaf (FA2 / software architecture and integration coordination)
 **Reviewers:** Marcel (FA1), Nawaf (FA2), Rowan (FA3), Zain (FA4)
-**Status:** Core FA2 M9.6.8 implementation and local technical validation complete; cross-FA contract review and formal FA-owner sign-off pending.
+**Status:** Current source contracts reconciled for Elaboration; FA2 corrective validation recorded; consolidated integration verification and formal FA-owner sign-off pending.
 
-**Baseline:** `develop` commit `0769ac63d77bf4587d22d3d8937fa482bc5c37a6`, plus changes on `fix/fa1-assessment-persistence-and-acceptance` (not yet merged).
+**Historical November 17 baseline:** `develop` commit `0769ac63d77bf4587d22d3d8937fa482bc5c37a6`, plus changes on `fix/fa1-assessment-persistence-and-acceptance` (not yet merged).
 
 **Local verification (November 17, 2026):** Backend 417 passed / 14 skipped; React production build passed; Playwright 43 passed (including 2 stateless live scheduler API checks). `timewise_dev` Alembic head `a4f7c2e91b3d`, with 43 seeded resources; FA1 edits survived browser refresh; resource feedback was retrievable. See [S25 validation record](S25_VALIDATION_2026-11-17.md).
 
@@ -19,12 +19,12 @@ Shared student locking and read-only freshness verification
 have passed scoped PostgreSQL integration and concurrency
 tests. See [foundation validation](FA2_RECOVERY_FOUNDATION_VALIDATION.md).
 
-**Current M9.6.8 update (November 25, 2026):**
+**Historical M9.6.8 update (November 25, 2026):**
 The validated FA2 feature-branch commit is
 `f404e880e61ff27076c5da908051724df9dcc024`.
 The acceptance endpoint and React confirmation workflow are
-implemented. The current application inventory is 27 operations,
-plus one conditional local-demo operation.
+implemented. At that checkpoint the application inventory
+was 27 operations, plus one conditional local-demo operation.
 
 Final regression recorded 1198 fresh passing cases, a successful
 production build and a separate successful live FA2 recovery
@@ -48,9 +48,15 @@ schema changes.
 Consolidated integration verification, final formal Test Case status
 updates and corrective release closure remain pending.
 
-The historical cross-FA route inventory and earlier validation records
-are retained. This FA2 corrective update does not constitute a fresh
-inventory or acceptance assessment of the other functional areas.
+The earlier validation records remain historical evidence.
+
+A subsequent December 7 source review reconciled the registered
+router inventory in Section 2 against the Elaboration application
+source. The inventory is source-derived and is not a newly executed
+runtime OpenAPI verification.
+
+Cross-functional contract approval, live integrated acceptance
+and consolidated regression verification remain outstanding.
 
 **Repository location:** `docs/architecture/API_CONTRACT_MATRIX.md`
 **Related Jira:** [TIM-225](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-225) · [TIM-226](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-226) · [TIM-38](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-38)
@@ -74,13 +80,13 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 
 **Primary protocol:** JSON over HTTP. Endpoints in this document use the `/api/v1` prefix unless marked otherwise.
 
-**Routes are assembled in:** `backend/app/main.py`. Registered routers cover courses, assessments, scheduling inputs, persistent planning, revision history, session reporting, recovery preview and acceptance, recommendations and shared health. The unauthenticated demo router remains conditional on explicit local-demo development configuration.
+**Routes are assembled in:** `backend/app/main.py`. Registered routers cover courses, assessments, syllabus extraction, scheduling inputs, persistent planning, revision history, session reporting, recovery preview and acceptance, analytics, reminder preferences, recommendations, effort estimates, account management and shared health. The unauthenticated demo router remains conditional on explicit local-demo development configuration.
 
 **Diagram reference:** [TimeWise shared VPository publication](https://online.visual-paradigm.com/w/qpelfemc/vpp-publish/TimeWise-Capstone/timewise-capstone/). Relevant model subjects include **Software System Architecture — Team**, **API & Use-Case Orchestration — Structural Overview — Team**, **Student Web Interface — Structural Overview — Team**, **FA2 Scheduling & Adaptive Planning Domain Structural Overview**, and **Generate and Adapt an Explainable Study Plan** (Collaboration, Structural and Behavioural Overviews). Refer to the native VPository diagrams for authoritative model details; this file records their code-facing boundaries.
 
 ### Implementation-status vocabulary
 
-- **Implemented (source):** Route and supporting code are present and registered in the applicable reviewed baseline. Current FA2 recovery status refers to M9.6.8 at `f404e88`.
+- **Implemented (source):** Route and supporting code are present and registered in the applicable reviewed baseline. Current FA2 status includes the subsequent Elaboration corrective implementations; M9.6.8 remains historical technical validation evidence.
 - **Connected (source):** a React client/page imports and calls the corresponding shared API function; this is not by itself a fresh live end-to-end test.
 - **Available for reuse:** an existing API is available to another FA, even if that FA has not integrated it into its own user flow.
 - **Partial / internal:** domain or application functionality exists but a complete public HTTP/UI workflow does not.
@@ -88,7 +94,16 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 
 ## 2. Registered HTTP endpoint inventory
 
-**Always-registered application routes: 29** (9 FA1 + 16 FA2 + 3 FA4 + 1 shared health). Seven M9 operations extend the original November 17 inventory of 20. Framework documentation URLs and the conditional demonstration operation are excluded.
+**Always-registered application operations: 40** (9 FA1 + 16 FA2 + 8 FA3 + 4 FA4 + 3 shared).
+
+This inventory is derived from the registered controllers in the
+December 7 reviewed source. Framework documentation URLs and the
+conditional demonstration operation are excluded. Registration
+does not guarantee availability when authentication or database
+configuration is missing.
+
+Runtime OpenAPI comparison remains part of final integration
+verification.
 
 | FA / owner | Method | HTTP path | Request model / input | Response model | Source-visible status |
 | --- | --- | --- | --- | --- | --- |
@@ -121,8 +136,19 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 | FA4 / Zain | `POST` | `/api/v1/resources/recommendations` | `RecommendationRequestBody` | `RecommendationResultResponse` | Implemented; connected to Resource Request page |
 | FA4 / Zain | `POST` | `/api/v1/resources/feedback` | `FeedbackRequestBody` | `FeedbackResponse` | Implemented; connected to Resource Request page |
 | FA4 / Zain | `GET` | `/api/v1/resources/feedback` | None | `list[FeedbackResponse]` | Implemented; connected to Resource Request page |
+| FA3 / Rowan | `GET` | `/api/v1/analytics/study-time-summary` | None | `StudyTimeSummaryResponse` | Registered; estimated, consumed and remaining effort summary |
+| FA3 / Rowan | `GET` | `/api/v1/analytics/plan-adherence` | None | `PlanAdherenceResponse` | Registered; scheduled versus reconciled effort |
+| FA3 / Rowan | `GET` | `/api/v1/analytics/recovery-notice` | None | `RecoveryNoticeResponse` | Registered; recovery-related indicators |
+| FA3 / Rowan | `GET` | `/api/v1/analytics/activity-heatmap` | None | `ActivityHeatmapResponse` | Registered; scheduled and elapsed-block activity |
+| FA3 / Rowan | `GET` | `/api/v1/analytics/study-streak` | None | `StudyStreakResponse` | Registered; scheduled study-date streaks |
+| FA3 / Rowan | `GET` | `/api/v1/analytics/availability` | None | `AnalyticsAvailabilityResponse` | Registered; availability of saved task and plan data |
+| FA3 / Rowan | `GET` | `/api/v1/analytics/reminder-preferences` | None | `ReminderPreferencesPayload` | Registered; saved or default preferences |
+| FA3 / Rowan | `PUT` | `/api/v1/analytics/reminder-preferences` | `ReminderPreferencesPayload` | `ReminderPreferencesPayload` | Registered; persists student preferences |
+| FA4 / Zain | `GET` | `/api/v1/effort-estimates/tasks/{task_id}` | `task_id: UUID` | `EffortEstimateResponse` | Registered; read-only effort suggestion; frontend consumption not established |
+| Shared | `GET` | `/api/v1/account` | Authenticated identity | `AccountStatus` | Registered; checks internal account availability |
+| Shared | `POST` | `/api/v1/account` | Authenticated identity | `AccountStatus` | Registered; configuration-controlled OIDC self-registration; demo mode confirms configured identity |
 
-**Conditional development-only endpoint - excluded from the 29 above:**
+**Conditional development-only endpoint - excluded from the 40 above:**
 
 | Method | HTTP path | Conditions | Contract and limitations |
 | --- | --- | --- | --- |
@@ -131,11 +157,11 @@ TimeWise is a **four-layer modular monolith**, not four independently deployed m
 **Not registered as dedicated routes in this source snapshot:**
 
 - FA1 OCR for scanned documents and non-PDF formats. Text-based syllabus PDF extraction into reviewable draft assessments is registered (`POST .../syllabus/extract`).
-- FA3 `/analytics` or `/dashboard` API endpoints. FA3 instead reads existing FA1/FA2 endpoints and derives metrics in React.
+- A dedicated `/dashboard` backend route is not required by the current dashboard implementation. FA3 uses shared data APIs and its registered `/analytics` operations.
 - FA2 manual study-block overrides, autonomous plan adjustment and separate persisted proposal-rejection endpoints. Explicit recovery acceptance is registered; cancelling confirmation requires no persisted rejection operation.
-- Production account sign-up, browser login, calendar synchronization, notification delivery, and semantic embedding-ranking APIs.
+- Dedicated calendar-synchronization and external notification-delivery endpoints. Configured browser login and explicit account registration are implemented. Semantic ranking is an internal strategy behind the existing recommendation endpoint, not a separate public API.
 
-**Route evidence:** `backend/app/main.py`, `backend/app/api/v1/{health,courses,assessments,scheduling_inputs,persistent_planning,study_plan_revisions,session_reporting,recovery_preview,resources,planning_demo}.py`. A 404 from the demo route in non-development configurations is intentional.
+**Route evidence:** `backend/app/main.py` and the registered modules under `backend/app/api/v1/`, including `analytics.py`, `reminder_preferences.py`, `account.py`, `effort_estimates.py`, `syllabus.py` and the existing academic, planning and resource controllers. A 404 from the demo route outside explicit local-demo configuration is intentional.
 
 ---
 
@@ -453,9 +479,109 @@ Content-Type: application/json
 }
 ```
 
-**Source-verified behaviour:** The API uses a `KeywordRankingStrategy` against a resource catalogue, checks student-owned optional course/task context, exposes explanatory reasons, distinguishes fallback recommendations and persists per-student feedback. `ResourceRequest.jsx` imports the real `resourceApi.js` methods for requesting recommendations, saving feedback and reloading feedback; it also uses shared saved-course/task selectors. The resource API is **not** an embeddings/ML ranking endpoint. Planned semantic ranking and broader personalization remain separate future work.
+**Source-verified behaviour:** The recommendation API uses
+the configured resource ranking manager. Hybrid ranking blends
+semantic embeddings with keyword matching; keyword-only ranking
+can be configured, and unavailable embedding-model loading can
+fall back to keyword ranking.
+
+The API checks student-owned optional course/task context,
+exposes explanatory reasons, distinguishes fallback
+recommendations and persists per-student feedback.
+
+`ResourceRequest.jsx` consumes the real recommendation and
+feedback APIs and shared saved-course/task selectors.
+
+The ranking strategy is internal to the existing recommendation
+contract. No separate semantic-ranking endpoint is required.
+Feedback-driven model training is not established by the current
+ranking implementation.
 
 **Verification distinction:** `backend/tests/infrastructure/test_resources_http.py` uses a real repository stack with a seeded in-memory SQLite database. That supports a useful HTTP test pathway, but is **not** evidence that the same test exercised a live PostgreSQL server or AWS deployment.
+
+---
+
+### 3.5 FA3 - Analytics and reminder preferences
+
+**Source:** `backend/app/api/v1/analytics.py`,
+`reminder_preferences.py` and
+`frontend/src/services/analyticsApi.js`.
+
+The eight FA3 operations are listed in Section 2.
+
+The analytics endpoints are student-scoped and derive metrics
+from existing persisted task and study-block records.
+
+Study-time consumption uses estimated effort minus remaining
+effort, bounded below by zero.
+
+The activity heatmap treats elapsed scheduled blocks as actual
+activity. Study streaks are based on scheduled study dates.
+Neither calculation directly measures confirmed completed
+session effort.
+
+The reminder preference payload contains lead_time_minutes
+(0 to 1440), in_app_enabled, email_summary_enabled and
+push_enabled.
+
+When no saved preference exists, the GET endpoint returns a
+15-minute lead time, enabled in-app reminders and disabled
+email and push preferences.
+
+The PUT endpoint persists the student's preference settings.
+Preference persistence does not itself deliver email or push
+notifications.
+
+### 3.6 FA4 - Personalized effort estimation
+
+**Source:** `backend/app/api/v1/effort_estimates.py`,
+`effort_estimate_schemas.py`, `backend/app/application/estimation/`
+and `backend/app/infrastructure/repositories/effort_history_reader.py`.
+
+The read-only task effort-estimation response contains:
+
+- task_id
+- student_estimate_minutes
+- suggested_minutes
+- has_enough_history
+- source
+- history_size
+- reason
+
+The endpoint uses authenticated student identity and does not
+automatically modify a task estimate. Missing or inaccessible
+task evidence returns HTTP 404.
+
+Current study-session completion evidence is bounded by planned
+session duration. It is not unrestricted elapsed-effort
+measurement.
+
+The reviewed frontend has no identified consumer of this
+endpoint's suggestion response.
+
+See [FA4 effort-estimator contract](FA4_EFFORT_ESTIMATOR_CONTRACT.md).
+
+### 3.7 Shared - Account status and registration
+
+**Source:** `backend/app/api/v1/account.py`.
+
+GET /api/v1/account checks whether the caller resolves to a
+registered internal student identity.
+
+POST /api/v1/account explicitly registers an eligible OIDC
+identity when self-registration is enabled.
+
+A newly created account returns HTTP 201. Existing eligible
+accounts return HTTP 200. The response model is AccountStatus,
+containing registered and created fields.
+
+In local-demo mode, POST confirms the configured demo identity;
+it does not create an OIDC account.
+
+Ordinary protected academic APIs do not implicitly register
+unknown external identities.
+
+See [Student self-registration](S24.9-student-self-registration.md).
 
 ---
 
@@ -466,7 +592,7 @@ Content-Type: application/json
 All persistent course, scheduling-input, plan and resource endpoints depend on `get_current_student_id()`:
 
 - **Local development:** `TIMEWISE_ENVIRONMENT=development` and `TIMEWISE_AUTH_MODE=local-demo` require a configured development bearer token and development student UUID. The Vite proxy can attach the token; it must **not** be committed into React source.
-- **Staging/production backend OIDC mode:** Under `TIMEWISE_AUTH_MODE=oidc`, the backend verifies the access token and resolves it through the server-side external-identity mapping to an existing internal student account. This is **not** proof of a deployed identity provider, browser PKCE login or production account provisioning.
+- **Staging/production OIDC mode:** Under `TIMEWISE_AUTH_MODE=oidc`, the backend verifies access tokens and resolves them through the external-identity mapping. Auth0 browser login and explicit account registration are implemented when correctly configured. Ordinary protected endpoints require an existing internal student identity. These capabilities do not establish public production deployment.
 - **Student isolation:** Controller/service/repository operations use authenticated student identity and ownership filters; opaque UUIDs alone are not authorization. Some foreign/inaccessible IDs deliberately return 404 instead of revealing whether another student's record exists.
 - **Database lifecycle:** An application-scoped `DatabaseEngineManager` supplies request-scoped SQLAlchemy sessions; the pool is disposed on application shutdown. Persistent plan generation commits its transaction before replying.
 
@@ -489,7 +615,16 @@ When running the intended local backend configuration:
 - Swagger UI: `http://localhost:8000/docs`
 - OpenAPI JSON: `http://localhost:8000/openapi.json`
 
-Compare the actual OpenAPI paths, schemas and response codes with this document. Framework documentation routes are not included in the 29 application operations above. The M9.6.9 documentation checkpoint verifies the feature-branch inventory and key acceptance schemas; formal review against merged `develop` remains separate.
+Compare the actual OpenAPI paths, schemas and response codes
+with this document. Framework documentation routes are not
+included in the 40 source-identified application operations.
+
+The expected source-derived inventory is 40 operations, or
+41 when the conditional local-demo planning route is mounted.
+
+Earlier M9.6.9 OpenAPI verification remains historical.
+Fresh runtime inventory verification and formal review against
+the final integrated baseline remain outstanding.
 
 ---
 
@@ -497,25 +632,34 @@ Compare the actual OpenAPI paths, schemas and response codes with this document.
 
 This section distinguishes *source-connected* pathways from partially completed or merely planned handoffs.
 
-| Producer → consumer | Data / interface | Source evidence | State at reviewed baseline (S25 / M9 update) | Owner review |
+| Producer → consumer | Data / interface | Source evidence | Source-visible state and historical validation evidence | Owner review |
 | --- | --- | --- | --- | --- |
 | FA1 course management → FA2 scheduling | Saved course UUID and course details; `GET /api/v1/courses` / `PUT .../{course_id}` | `courses.py`, `scheduling_inputs.py`, `planningApi.js`, `AcademicIntake.jsx`, `TaskPriority.jsx` | **Connected:** courses persist and FA2 tasks reference courses | Marcel + Nawaf: pending API-contract review |
 | FA1 confirmed assessments → FA2 tasks | `POST /api/v1/courses/{course_id}/assessments/{assessment_id}/confirm` → persisted task with `source_assessment_id`, deterministic `planning_task_id` | `assessments.py`, `assessment_service.py`, `task_factory.py`, `scheduling_inputs_writer.py`, `AcademicIntake.jsx` | **Connected in source**; edit-persistence regression and browser refresh verified; formal handoff acceptance pending | Marcel + Nawaf: pending |
 | FA2 persisted inputs → FA2 planner | Student-owned tasks, free windows, commitments via `GET /api/v1/scheduling-inputs/*` | `scheduling_inputs.py`, `persistent_planning.py`, `planning_workflow.py` | **Implemented:** persistent planning reads stored inputs | Nawaf: pending final API acceptance |
-| FA2 persistent plan → FA3 analytics | `GET /api/v1/planning/plans/latest`, course/task lists; blocks, priorities, allocations | `frontend/src/pages/Dashboard.jsx`, `MainDashboard.jsx`, `planningApi.js`; `frontend/e2e/fa3-dashboard.spec.js` | **Connected in source:** dashboard fetches persisted data and derives metrics client-side; no separate FA3 backend router | Rowan + Nawaf: pending contract acceptance and final live validation |
-| FA1/FA2 saved context → FA4 recommendations | `GET /api/v1/courses`, `GET /api/v1/scheduling-inputs/tasks`; optional course/task UUIDs in `POST /resources/recommendations` | `ResourceRequest.jsx`, `resourceApi.js`, `resources.py`, `study_context_reader.py` | **Connected in source:** saved course/task selection, student-scoped context and keyword-ranked resource responses | Zain + Marcel/Nawaf: pending contract review |
+| FA2 persistent plan → FA3 analytics | `GET /api/v1/planning/plans/latest`, course/task lists; blocks, priorities, allocations | `frontend/src/pages/Dashboard.jsx`, `MainDashboard.jsx`, `planningApi.js`; `frontend/e2e/fa3-dashboard.spec.js` | **Connected in source:** dashboard fetches persisted data and uses registered FA3 analytics; calculated activity is not necessarily confirmed progress | Rowan + Nawaf: pending contract acceptance and final live validation |
+| FA1/FA2 saved context → FA4 recommendations | `GET /api/v1/courses`, `GET /api/v1/scheduling-inputs/tasks`; optional course/task UUIDs in `POST /resources/recommendations` | `ResourceRequest.jsx`, `resourceApi.js`, `resources.py`, `study_context_reader.py` | **Connected in source:** saved course/task selection, student-scoped context and configured hybrid or keyword-ranked resource responses | Zain + Marcel/Nawaf: pending contract review |
 | FA4 feedback → FA4 UI | `POST /api/v1/resources/feedback`, `GET /api/v1/resources/feedback` | `ResourceRequest.jsx`, `resourceApi.js`, `resources.py` | **Connected in source:** saved feedback and reload path | Zain: pending final acceptance |
 | FA4 feedback/recommendations → FA3 analytics | Proposed engagement indicators | No dedicated cross-FA analytics endpoint established by inspected router inventory | **Planned / not established** | Rowan + Zain: pending |
 | FA2 missed sessions / partial sessions -> F-05 adaptive recovery | Historical revisions, confirmed reports, current inputs, signed preview and explicit acceptance | Recovery orchestration, recovery API, `recovery_acceptance.py`, persistence repositories and `StudyPlanRecoveryPreview.jsx` | **Implemented and live-integrated:** student-confirmed recovery, atomic effort/plan persistence, protected sessions and repeated recovery verified; manual override remains separate | Nawaf: technical validation complete; formal acceptance pending |
 | FA1 PDF/document extraction → academic intake | Proposed document processing/upload and extraction | `SyllabusImport.jsx` → `POST /syllabus/extract` → review → course matched or created via `PUT /courses/{id}` → drafts via `PUT .../assessments/{id}` | **Implemented for text-based PDFs; OCR planned** | Marcel; TIM-23/24 |
 
-**Key change from older architecture notes:** The older `docs/architecture/model-traceability.md` versions may label FA1/FA3/FA4 integrations as prototypes. Those earlier baselines predate the source-visible **FA1 confirmation→FA2 task handoff**, **FA3 persisted-data consumption** and **FA4 API/React integration** in the later November 17 snapshot. Reconcile the older traceability document during team review; do not copy its outdated integration-state labels into a new report.
+The additional effort-history integration is:
+
+| Producer / consumer | Contract | Source-visible state |
+| --- | --- | --- |
+| FA2 session history / FA4 effort estimator | Student-scoped historical reports, revision blocks and task context | Read-only backend integration implemented; elapsed-effort measurement remains bounded |
+| FA4 effort estimator / FA2 student interface | Suggested task effort | Backend response available; frontend consumption not established |
+
+The current [Model-to-Code Traceability](model-traceability.md)
+section supersedes older implementation-status descriptions.
+Historical checkpoints remain available for provenance.
 
 ### Cross-functional design decisions and pending confirmations
 
-1. **Shared contracts, not duplicate services:** FA3 consumes FA1/FA2 existing read APIs; FA4 uses saved course/task identifiers instead of inventing a second academic-data store.
+1. **Shared contracts, not duplicate services:** FA3 consumes shared FA1/FA2 data and its registered analytics APIs; FA4 uses saved course/task identifiers and existing effort-history evidence instead of duplicating academic storage.
 2. **Student identity is server-derived:** FA-owned endpoints must preserve `get_current_student_id()` and student ownership restrictions.
-3. **Planned is not implemented:** AWS hosting, identity-provider provisioning, FA1 OCR for scanned documents, FA2 manual block overrides and autonomous recovery, FA4 semantic embeddings and cross-FA engagement analytics remain separately tracked.
+3. **Planned is not implemented:** AWS hosting, FA1 OCR for scanned documents, FA2 initial acceptance and manual block overrides, autonomous recovery, external notification delivery and broader cross-FA engagement analytics remain separate concerns. Configured Auth0 registration and hybrid semantic ranking are implemented.
 4. **No additional endpoint is required solely to satisfy TIM-225/TIM-226:** This document describes existing contracts and decisions. Any future endpoint must be added to the inventory only after source and tests establish it.
 5. **Team review required:** Diagram approval does not automatically constitute approval of HTTP schemas, error semantics, data ownership or cross-FA contract compatibility.
 
@@ -570,7 +714,7 @@ These commands are **instructions**, not claimed execution results.
 
 ### TIM-225 — Shared API request, response and authorization contracts
 
-- [x] Source-based registered endpoint inventory (27 persistent/shared operations plus conditional demo), with ownership and demo-route distinction.
+- [x] Source-based inventory and ownership distinction documented; December 7 inventory contains 40 registered application operations plus conditional demo.
 - [x] Request/response schemas and validation boundaries described.
 - [x] Student identity, ownership and HTTP error categories documented.
 - [x] Source paths and test-path references identified.
@@ -607,13 +751,13 @@ These commands are **instructions**, not claimed execution results.
 
 ## 8. Release limitations and future evolution
 
-At the reviewed snapshot, the application has source-visible live-data wiring for FA2 planning, FA3 client-side dashboard derivation, and FA4 recommendation/feedback requests. Nevertheless, the project remains an **integrated development PoC**, not a verified public production deployment. Outstanding items include:
+At the reviewed snapshot, the application has source-visible live-data wiring for FA1 academic intake, FA2 planning and recovery, FA3 dashboard and analytics, FA4 recommendations and feedback, and shared account management. Nevertheless, the project remains an **integrated development PoC**, not a verified public production deployment. Outstanding items include:
 
 - FA1 text-based PDF syllabus extraction is implemented (suggestions reviewed and saved as drafts); OCR for scanned documents remains deferred. Assessment CRUD and confirmation→FA2 task are now source-connected, but the edit fix is locally verified; formal FA-owner acceptance and full document intake remain pending. The `type` field from the earlier prototype is not included in this backend contract.
 - FA2 F-05 explicit recovery acceptance, progress lineage, durable receipts and transactional freshness verification are implemented and locally validated. Manual study-block movement, autonomous adjustment policies and formal product acceptance remain outstanding.
-- Any FA3 adherence/streak/history metrics that require stored completion events or notification delivery (not supported merely by saved-plan blocks).
-- FA4 embedding/semantic-ranking strategy and future feedback-driven learning; current ranking is explicitly keyword-based.
-- Production browser sign-in, trusted account provisioning, cloud networking/secrets/backups, AWS deployment and independent-user usability acceptance.
+- FA3 analytics are implemented, but elapsed scheduled activity and scheduled-date streaks must not be interpreted as confirmed study completion. External notification delivery remains outstanding.
+- FA4 hybrid semantic ranking and keyword fallback are implemented. Feedback-driven learning, frontend effort-estimator consumption and the bounded effort-history measurement limitation remain separate concerns.
+- Configured Auth0 sign-in and explicit account registration are implemented. Production operational readiness, cloud networking/secrets/backups, AWS deployment and independent-user acceptance remain separate verification matters.
 
 The intended path is incremental: stabilize the source-verified API contracts, preserve user-scoped ownership guarantees, validate current integration flows, and add separately tested use cases only where future release scope permits.
 
@@ -629,7 +773,7 @@ The intended path is incremental: stabilize the source-verified API contracts, p
 | Zain / FA4 | Pending | Resource/feedback contracts and optional course/task context | Pending |
 
 **Final review decision:** Pending.
-**Approved source revision:** Pending FA-owner review. Current FA2 technical validation basis: `f404e880e61ff27076c5da908051724df9dcc024` on the feature branch; S25 stabilization evidence remains historical.
+**Approved source revision:** Pending FA-owner review. M9.6.8 and S25 validation remain historical evidence. Subsequent FA2 corrective validation is documented in the three corrective records; final integration verification remains pending.
 **Documentation commit / PR:** Pending.
 **Open discrepancies:** The S25 zero-block saved plan remains a historical observation. M9.6.8A separately demonstrated a nonzero 150-minute accepted recovery plan in isolated PostgreSQL. Complete live cross-FA validation, current develop integration, FA-owner approval and independent-user testing remain pending.
 
@@ -641,7 +785,7 @@ The intended path is incremental: stabilize the source-verified API contracts, p
 - [TIM-225 — Shared API contracts](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-225)
 - [TIM-226 — Cross-functional integration traceability](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-226)
 - [TIM-38 — Parent API and integration contracts](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-38)
-- `docs/architecture/model-traceability.md` — **earlier baseline**; review FA3/FA4 status updates against this document
+- `docs/architecture/model-traceability.md` — current Elaboration correspondence and preserved historical traceability
 - `docs/architecture/ADR-001-layered-modular-monolith.md` — architectural rationale
 - `docs/setup/LOCAL_DEVELOPMENT.md` — local startup/configuration guidance
 - FastAPI runtime OpenAPI: `http://localhost:8000/openapi.json` (available only with a running local backend)
