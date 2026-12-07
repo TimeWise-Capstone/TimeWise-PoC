@@ -1346,3 +1346,89 @@ def test_http_regeneration_conflict_preserves_progress(
     assert "Reconcile" in response.json()["detail"]
 
     assert state(case) == before
+
+
+
+# TIM-313: Request-validation errors must not reflect proposal tokens.
+@pytest.mark.parametrize(
+    "variation",
+    [
+        "missing-confirmation",
+        "token-as-confirmation",
+        "token-as-extra-value",
+        "token-as-extra-field-name",
+        "invalid-token-type",
+        "false-confirmation",
+    ],
+)
+def test_acceptance_validation_errors_do_not_disclose_token(
+    http_case, variation,
+):
+    case = http_case()
+    before = state(case)
+
+    body = dict(case.body)
+    token = body["proposal_token"]
+
+    if variation == "missing-confirmation":
+        body.pop("confirmed")
+
+    elif variation == "token-as-confirmation":
+        body["confirmed"] = token
+
+    elif variation == "token-as-extra-value":
+        body["unexpected"] = {"nested": token}
+
+    elif variation == "token-as-extra-field-name":
+        body[token] = True
+
+    elif variation == "invalid-token-type":
+        body["proposal_token"] = {"value": token}
+
+    elif variation == "false-confirmation":
+        body["confirmed"] = False
+
+    response = case.client.post(
+        case.accept_url,
+        headers=case.headers,
+        json=body,
+    )
+
+    assert response.status_code == 422
+    assert state(case) == before
+
+    # Never print the submitted token in failure output.
+    if token in response.text:
+        pytest.fail(
+            "Validation response disclosed the proposal token.",
+            pytrace=False,
+        )
+
+    if response.headers.get("cache-control") != "no-store":
+        pytest.fail(
+            "Validation response does not prohibit caching.",
+            pytrace=False,
+        )
+
+    expected_details = {
+        "missing-confirmation": "confirmed is required.",
+        "token-as-confirmation": "confirmed must be a boolean.",
+        "token-as-extra-value":
+            "Unexpected request fields are not allowed.",
+        "token-as-extra-field-name":
+            "Unexpected request fields are not allowed.",
+        "invalid-token-type": (
+            "proposal_token must be a non-empty "
+            "string of permitted length."
+        ),
+        "false-confirmation":
+            "Explicit recovery confirmation is required.",
+    }
+
+    if response.json() != {
+        "detail": expected_details[variation]
+    }:
+        pytest.fail(
+            "Unexpected safe validation response.",
+            pytrace=False,
+        )

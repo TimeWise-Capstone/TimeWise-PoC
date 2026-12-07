@@ -801,3 +801,100 @@ def test_report_reads_do_not_acquire_write_locks(api):
 
     assert report_count(engine) == 1
     assert planning_state(engine) == before
+
+
+
+# TIM-312: Temporal eligibility for new historical session reports.
+@pytest.mark.parametrize(
+    (
+        "end_hour",
+        "reported_at",
+        "outcome",
+        "completed",
+        "expected_status",
+    ),
+    [
+        (16, "2026-11-24T15:00:00Z", "completed", 60, 422),
+        (12, "2026-11-24T11:59:59Z", "partially_completed", 25, 422),
+        (12, "2026-11-24T15:00:01Z", "completed", 60, 422),
+        (16, "2026-11-24T16:00:00Z", "missed", 0, 422),
+        (12, "2026-11-24T12:00:00Z", "completed", 60, 200),
+        (12, "2026-11-24T15:00:00Z", "partially_completed", 25, 200),
+        (12, "2026-11-24T07:00:00-05:00", "missed", 0, 200),
+    ],
+    ids=[
+        "block-not-ended",
+        "report-before-block-end",
+        "future-report-timestamp",
+        "future-block-and-future-timestamp",
+        "exact-block-end-boundary",
+        "exact-server-time-boundary",
+        "equivalent-timezone-offset",
+    ],
+)
+def test_new_report_temporal_eligibility(
+    api,
+    monkeypatch,
+    end_hour,
+    reported_at,
+    outcome,
+    completed,
+    expected_status,
+):
+    from app.infrastructure.repositories import (
+        study_session_report_repository as report_module,
+    )
+
+    client, ids, engine = api
+
+    # A deterministic trusted server clock.
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            fixed = at(15)
+            if tz is None:
+                return fixed.replace(tzinfo=None)
+            return fixed.astimezone(tz)
+
+    monkeypatch.setattr(report_module, "datetime", FixedDateTime)
+
+    # Configure only the synthetic archived block in this test.
+    with Session(engine) as session, session.begin():
+        block = session.get(
+            StudyPlanRevisionBlockRecord,
+            (ids["revision_1"], ids["shared_block"]),
+        )
+        assert block is not None
+        block.start_at = at(end_hour - 1)
+        block.end_at = at(end_hour)
+
+    before = planning_state(engine)
+
+    assert report_count(engine) == 0
+
+    request = payload(outcome, completed)
+    request["reported_at"] = reported_at
+
+    response = client.put(
+        report_url(ids),
+        headers=HEADERS,
+        json=request,
+    )
+
+    expected_count = 1 if expected_status == 200 else 0
+
+    # Reporting must never rewrite plan history.
+    assert planning_state(engine) == before
+
+    # Verify HTTP behaviour and actual persistence together.
+    assert (
+        response.status_code,
+        report_count(engine),
+    ) == (
+        expected_status,
+        expected_count,
+    ), response.text
+
+    if expected_status == 200:
+        assert response.json()["completed_minutes"] == completed
+        assert response.json()["planned_minutes"] == 60

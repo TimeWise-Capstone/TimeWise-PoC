@@ -4,6 +4,9 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, Field
 
+from app.api.v1.persistent_planning_schemas import (
+    PersistedStudyPlanResponse,
+)
 from app.api.v1.planning_schemas import (
     ApiSchema,
     StudyBlockResponse,
@@ -30,10 +33,8 @@ class StudyPlanRevisionsResponse(ApiSchema):
     revisions: tuple[StudyPlanRevisionSummaryResponse, ...] = ()
 
 
-class HistoricalStudyPlanRevisionResponse(ApiSchema):
-    """Original archived blocks, never a generated replacement plan."""
-
-    plan_id: UUID
+class HistoricalStudyPlanRevisionResponse(PersistedStudyPlanResponse):
+    """Original archived plan and immutable generation explanations."""
     revision_id: UUID
     revision_number: int = Field(gt=0, strict=True)
 

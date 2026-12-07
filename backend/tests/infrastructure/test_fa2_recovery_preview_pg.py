@@ -15,6 +15,12 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+
+from tests.infrastructure._postgres_test_safety import (
+    expected_migration_head,
+    require_isolated_database,
+    require_isolated_url,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete, select, text
 from sqlalchemy.engine import make_url
@@ -82,7 +88,6 @@ pytestmark = pytest.mark.skipif(
 EXPECTED = {
     "drivername": "postgresql+psycopg",
     "host": "127.0.0.1",
-    "port": 55432,
     "database": "timewise_fa2_recovery_test",
     "username": "timewise_fa2_test",
 }
@@ -90,6 +95,8 @@ EXPECTED = {
 
 def assert_isolated(engine):
     """Verify URL, actual connection and migrated empty database."""
+
+    require_isolated_database(engine, "fa2_recovery")
 
     for key, value in EXPECTED.items():
         assert getattr(engine.url, key) == value, (
@@ -108,7 +115,7 @@ def assert_isolated(engine):
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
 
-        assert revision == "d9e63f2a718b"
+        assert revision == expected_migration_head()
 
         required = (
             "students",
@@ -442,6 +449,7 @@ def test_authenticated_reporting_and_recovery_on_postgresql(
     assert url_text, "Isolated test database URL is required."
 
     parsed = make_url(url_text)
+    require_isolated_url(parsed, "fa2_recovery")
 
     for key, value in EXPECTED.items():
         assert getattr(parsed, key) == value, (
@@ -1550,6 +1558,7 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
     ]
 
     parsed = make_url(url_text)
+    require_isolated_url(parsed, "fa2_recovery")
 
     for key, value in EXPECTED.items():
         assert getattr(parsed, key) == value
@@ -2196,6 +2205,73 @@ def test_recovery_acceptance_on_postgresql(monkeypatch, scenario):
 
                     new_alias = report_path(
                         accepted_id, retained["id"]
+                    )
+
+                    # Exercise the reporting boundary using the same controlled
+                    # clock as recovery, rather than relying on actual wall time.
+                    from app.infrastructure.repositories import (
+                        study_session_report_repository as report_module,
+                    )
+
+
+                    class SimulatedReportDateTime(datetime):
+                        @classmethod
+                        def now(cls, tz=None):
+                            instant = clock["now"]
+
+                            if tz is None:
+                                return instant.replace(tzinfo=None)
+
+                            return instant.astimezone(tz)
+
+
+                    monkeypatch.setattr(
+                        report_module,
+                        "datetime",
+                        SimulatedReportDateTime,
+                    )
+
+                    before_premature_report = full_state()
+
+                    # One second before the retained session ends.
+                    premature_time = reported_at - timedelta(seconds=1)
+                    clock["now"] = premature_time
+
+                    try:
+                        assert (
+                            report_module.datetime.now(timezone.utc)
+                            == premature_time
+                        )
+
+                        premature = client.put(
+                            old_alias,
+                            headers=headers,
+                            json=report_body,
+                        )
+
+                        assert premature.status_code == 422
+
+                        assert premature.json()["detail"] == (
+                            "Study session has not ended."
+                        )
+
+                        assert full_state() == before_premature_report
+
+                        print(
+                            "PASS: Premature retained report rejected "
+                            "with HTTP 422 and no persistence."
+                        )
+
+                    finally:
+                        # Restore the existing scenario's expected clock even
+                        # if the premature reporting assertion fails.
+                        clock["now"] = reported_at
+
+                    assert report_module.datetime.now(timezone.utc) == reported_at
+
+                    print(
+                        "PASS: Test reporting clock synchronized "
+                        "with retained session end."
                     )
 
                     original_report = client.put(

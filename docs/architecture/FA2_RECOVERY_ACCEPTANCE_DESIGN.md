@@ -548,3 +548,90 @@ See [FA2 completion record](FA2_M9_COMPLETION_2026-11-25.md)
 and [API contract matrix](API_CONTRACT_MATRIX.md).
 
 Formal requirements, model and team acceptance remain pending.
+
+## 12. Elaboration corrective disposition - December 7, 2026
+
+The original M9.6.1B design contract and subsequent M9.6.8
+implementation disposition remain preserved above.
+
+The following corrections extend the existing acceptance
+design without replacing its architectural approach.
+
+### Historical planning evidence - TIM-311
+
+HistoricalStudyPlanRevisionResponse extends
+PersistedStudyPlanResponse.
+
+The existing response adapter serializes the selected
+historical revision and its original persisted generation
+snapshot.
+
+The archived priority explanations, evaluation timestamp,
+allocations and study blocks are made available for read-only
+inspection. Historical priorities are not recalculated.
+
+Legacy revisions without generation snapshots explicitly
+indicate that explanation evidence is unavailable.
+
+The Study Plan History interface presents these stored
+planning details without accepting a recovery proposal or
+modifying academic progress.
+
+### Temporal session reporting - TIM-312
+
+New study-session reports must satisfy:
+
+    session_end <= reported_at <= current_server_time
+
+The historical session must already have ended.
+
+The repository validates temporal eligibility using the
+canonical archived interval and trusted UTC server time
+before inserting a new report.
+
+Invalid reports return HTTP 422 without recording progress
+or applying remaining-effort changes.
+
+Existing exact retries remain idempotent, and conflicting
+reports remain prohibited.
+
+### Acceptance request protection - TIM-313
+
+The recovery acceptance endpoint uses a dedicated
+RecoveryAcceptanceRoute to sanitize request-validation
+failures.
+
+Malformed requests return predefined HTTP 422 validation
+messages with Cache-Control: no-store.
+
+The response excludes submitted proposal tokens, raw request
+values, untrusted validation field names and exception context.
+
+Malformed requests do not execute the acceptance operation
+or invoke its persistence coordinator.
+
+This protection is scoped to the acceptance route. It does
+not replace the existing proposal-authenticity, ownership,
+freshness, explicit-confirmation or transaction safeguards.
+
+### Corrective verification
+
+The three corrections passed their recorded targeted automated
+validation. Historical retrieval and temporal reporting also
+passed dedicated formal corrective retests.
+
+See:
+
+- [TIM-311 validation](../testing/TIM-311-historical-explanation-retrieval.md)
+- [TIM-312 validation](../testing/TIM-312-temporal-report-validation.md)
+- [TIM-313 validation](../testing/TIM-313-recovery-validation-redaction.md)
+- [Current API contracts](API_CONTRACT_MATRIX.md)
+- [Current model traceability](model-traceability.md)
+
+The existing recovery design and verification catalogue are
+retained. The corrective changes introduce no additional
+database migration or public endpoint.
+
+Consolidated integration verification, formal Test Case status
+updates, model publication confirmation and release closure
+remain separate outstanding matters.

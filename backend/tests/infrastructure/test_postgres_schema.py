@@ -7,6 +7,11 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+
+from tests.infrastructure._postgres_test_safety import (
+    isolated_url_matches,
+    require_isolated_database,
+)
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -25,11 +30,11 @@ def test_postgres_assessment_constraints_and_defaults():
         if (
             engine.url.drivername != "postgresql+psycopg"
             or engine.url.host != "127.0.0.1"
-            or engine.url.port != 5432
-            or engine.url.database != "timewise_dev"
-            or engine.url.username != "timewise_dev"
+            or not isolated_url_matches(engine.url, "general")
         ):
-            pytest.fail("Expected the local TimeWise development database.")
+            pytest.fail("Expected an explicit isolated PostgreSQL test database.")
+
+        require_isolated_database(engine, "general")
 
         with engine.connect() as connection:
             transaction = connection.begin()

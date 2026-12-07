@@ -1,5 +1,44 @@
 # ADR-001 — Layered modular monolith for TimeWise
 
+## Elaboration status clarification - December 7, 2026
+
+The four-layer modular monolith described by this ADR is now
+the implemented architectural approach in the reviewed source.
+
+The logical layers remain:
+
+- UI.
+- Application Logic, including the FastAPI HTTP boundary.
+- Domain.
+- Infrastructure.
+
+The four functional areas remain logical responsibilities,
+rather than independently deployed microservices.
+
+The source contains React/Vite interfaces, FastAPI controllers,
+application services, domain policies, SQLAlchemy repositories,
+PostgreSQL persistence and Alembic migrations.
+
+The implementation has subsequently incorporated academic
+document intake, persistent explainable planning, adaptive
+recovery, analytics, resource recommendations, effort
+estimation and configured Auth0 authentication.
+
+These extensions do not replace the selected architectural
+approach.
+
+The original proposal and subsequent decision history below
+are retained for provenance. Implementation correspondence
+does not by itself establish formal approval of every UML
+model or cross-FA contract.
+
+Consult [Model-to-Code Traceability](model-traceability.md)
+for current implementation correspondence.
+
+Public cloud deployment and production readiness remain
+separate verification matters.
+
+
 **Date:** 2026-10-31  
 **Status:** Proposed for team/Visual Paradigm review; **not yet approved**.  
 **Related work:** TIM-37; TIM-176–179.

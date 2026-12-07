@@ -1,4 +1,25 @@
 import { test, expect } from "@playwright/test";
+// These functional tests use mocked API responses.
+// Establish a synthetic session before entering protected routes.
+// Auth0 login behaviour is tested separately in auth.spec.js.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window.location.origin !== "http://127.0.0.1:5173") {
+      return;
+    }
+
+    sessionStorage.setItem(
+      "timewise.auth.access_token",
+      "test-access-token"
+    );
+
+    sessionStorage.setItem(
+      "timewise.auth.expires_at",
+      "4102444800000"
+    );
+  });
+});
+
 
 const COURSE_ID = "11111111-1111-4111-8111-111111111111";
 const TASK_ID = "22222222-2222-4222-8222-222222222222";
@@ -73,6 +94,28 @@ function archivedRevision(id, number, start, end) {
     revision_number: number,
     generated_at: "2026-11-24T08:00:00Z",
     snapshot_present: true,
+    explanation_available: true,
+    evaluated_at: "2026-11-24T08:00:00Z",
+    total_scheduled_minutes: 60,
+    priorities: [{
+      rank: 1,
+      task_id: TASK_ID,
+      total_score: number === 1 ? "42.25" : "31.50",
+      available_minutes_before_deadline: 60,
+      capacity_shortfall_minutes: number === 1 ? 60 : 90,
+      contributions: [{
+        factor: "capacity",
+        points: number === 1 ? "42.25" : "31.50",
+        reason: number === 1
+          ? "Original capacity explanation."
+          : "Revised capacity explanation.",
+      }],
+    }],
+    allocations: [{
+      task_id: TASK_ID,
+      allocated_minutes: 60,
+      unallocated_minutes: number === 1 ? 60 : 90,
+    }],
     blocks: [{
       id: BLOCK_ID,
       task_id: TASK_ID,
@@ -187,6 +230,17 @@ async function mockApi(page, options = {}) {
       if (options.firstDetailStatus) {
         return respond(route, options.firstDetailStatus, {
           detail: "Archived revision unavailable.",
+        });
+      }
+
+      if (options.legacyFirstRevision) {
+        return respond(route, 200, {
+          ...firstDetail,
+          snapshot_present: false,
+          explanation_available: false,
+          evaluated_at: null,
+          priorities: [],
+          allocations: [],
         });
       }
 
@@ -508,6 +562,85 @@ test(
         name: "Study plan history",
       }),
     ).toHaveCount(0);
+
+    assertReadOnly(requests);
+  },
+);
+
+test(
+  "TIM-311: selected revisions display distinct historical explanations",
+  async ({ page }) => {
+    const requests = await mockApi(page);
+    const panel = await openSavedHistory(page);
+
+    const evidence = panel.getByRole("region", {
+      name: "Historical planning evidence",
+    });
+
+    await panel.getByRole("button", {
+      name: "Revision 1",
+    }).click();
+
+    await expect(evidence).toBeVisible();
+    await expect(evidence).toContainText("Priority score: 42.25");
+    await expect(evidence).toContainText("Original capacity explanation.");
+    await expect(evidence).toContainText("Allocated: 60 min");
+    await expect(evidence).toContainText("Unallocated: 60 min");
+
+    await panel.getByRole("button", {
+      name: "Revision 2 (Latest)",
+    }).click();
+
+    await expect(evidence).toContainText("Priority score: 31.50");
+    await expect(evidence).toContainText("Revised capacity explanation.");
+    await expect(evidence).toContainText("Unallocated: 90 min");
+
+    await expect(evidence).not.toContainText(
+      "Original capacity explanation.",
+    );
+
+    await expect(evidence).not.toContainText("Priority score: 42.25");
+
+    assertReadOnly(requests);
+  },
+);
+
+test(
+  "TIM-311: legacy revisions preserve sessions without false explanations",
+  async ({ page }) => {
+    const requests = await mockApi(page, {
+      legacyFirstRevision: true,
+    });
+
+    const panel = await openSavedHistory(page);
+
+    await panel.getByRole("button", {
+      name: "Revision 1",
+    }).click();
+
+    const evidence = panel.getByRole("region", {
+      name: "Historical planning evidence",
+    });
+
+    await expect(evidence).toContainText(
+      "Historical explanations are unavailable for this revision.",
+    );
+
+    await expect(evidence).toContainText(
+      "Scheduled effort: 60 min",
+    );
+
+    await expect(evidence).not.toContainText("Priority score:");
+
+    await expect(
+      evidence.getByRole("list", {
+        name: "Original task allocations",
+      }),
+    ).toHaveCount(0);
+
+    await expect(
+      page.locator('[aria-label="Archived study sessions"]'),
+    ).toContainText("Example saved task");
 
     assertReadOnly(requests);
   },

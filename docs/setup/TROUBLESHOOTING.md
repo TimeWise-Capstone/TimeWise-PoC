@@ -1,6 +1,6 @@
 # TimeWise — Local Development Troubleshooting
 
-Sheridan College | INFO 49635 | Architectural Release
+Sheridan College | INFO 49635 | Elaboration Release Candidate
 
 This guide covers common problems when running the TimeWise
 Proof of Concept locally.
@@ -14,7 +14,8 @@ The supported development environment uses:
 - FastAPI on 127.0.0.1:8000
 - PostgreSQL 18 on 127.0.0.1:5432
 - Docker Compose for PostgreSQL
-- Development-only bearer authentication
+- Development-only local-demo authentication
+- Configured Auth0/OIDC authentication and student registration
 
 All commands assume the TimeWise-PoC repository root unless
 otherwise specified.
@@ -380,43 +381,48 @@ process-killing commands without checking their purpose.
 
 ### Symptom
 
-```text
-401 Unauthorized
-```
+    401 Unauthorized
 
-### Possible causes
+### Local-demo mode
 
-- The bearer token is missing.
-- Vite was started without development authentication enabled.
-- FastAPI and Vite use different demo tokens.
-- One server was restarted with a different token.
+Confirm that the backend and frontend development server
+use the intended configuration:
 
-### Resolution
+    TIMEWISE_ENVIRONMENT=development
+    TIMEWISE_AUTH_MODE=local-demo
 
-Confirm that both processes use:
+Verify the configured demo token and student identity in
+backend/.env. The token must contain at least 32 characters.
 
-```text
-TIMEWISE_ENVIRONMENT=development
-TIMEWISE_AUTH_MODE=local-demo
-```
+The Vite development proxy attaches the demo bearer token
+server-side.
 
-Both processes must also use the same:
+Restart both servers after configuration changes.
 
-```text
-TIMEWISE_DEMO_TOKEN
-TIMEWISE_DEMO_STUDENT_ID
-```
+### Auth0/OIDC mode
 
-The token must contain at least 32 characters.
+Verify that the application is running in the intended OIDC
+configuration and that the student has completed login.
 
-Load the environment before starting both servers.
+Check the configured issuer, API audience, frontend Auth0
+configuration and access-token validity. A missing, expired
+or invalid access token can produce HTTP 401.
 
-Do not place the token in React source code, browser
-localStorage, or a VITE\_ environment variable.
+Do not substitute an ID token for an API access token.
 
-The local Vite proxy attaches the token server-side.
+A valid external identity without an internal student
+registration is a separate HTTP 403 condition.
 
-Never expose this proxy to a public network.
+### Security precautions
+
+Do not place authentication secrets in React source code,
+browser storage or VITE_ environment variables.
+
+Never expose the local-demo proxy to a public network.
+Do not disable authentication to resolve a 401 response.
+
+See the root README and LOCAL_DEVELOPMENT.md for the
+supported authentication configuration procedures.
 
 ## 12. Authenticated API requests return HTTP 503
 
@@ -434,8 +440,9 @@ Local authentication configuration is incomplete.
 
 ### Cause
 
-FastAPI development authentication is disabled or its required
-settings are incomplete.
+The selected authentication mode may be unsupported, its
+required configuration may be incomplete, or the trusted
+identity infrastructure may be unavailable.
 
 ### Resolution
 
@@ -445,11 +452,20 @@ Local-demo authentication is intentionally unavailable unless
 TIMEWISE_ENVIRONMENT=development and
 TIMEWISE_AUTH_MODE=local-demo.
 
-The S24 backend accepts `staging` or `production` with
-`TIMEWISE_AUTH_MODE=oidc` only when the trusted OIDC configuration and
-identity store are available. A real identity provider, verified access
-tokens and provisioned external identity links are required; setting the
-mode alone does not provide a working login. Never bypass this guard.
+The backend accepts staging or production with
+TIMEWISE_AUTH_MODE=oidc when the required OIDC configuration
+and identity infrastructure are available.
+
+Auth0 frontend login is implemented, but setting the backend
+mode alone does not establish a working authentication flow.
+
+Check the issuer, audience, JWKS configuration and database
+availability. Restart the servers after changing configuration.
+
+Unknown but valid external identities may require explicit
+account registration, as described in Section 22.
+
+Never bypass these authentication guards.
 
 ## 13. Student record not found
 
@@ -686,30 +702,62 @@ database dumps, or real student data.
 For additional setup guidance, see LOCAL_DEVELOPMENT.md.
 
 
-## 22. S24 external identity is valid but access is denied (HTTP 403)
+## 22. External identity is valid but access is denied (HTTP 403)
 
-In OIDC mode, a correctly verified access token can receive
-`403 Student account is not provisioned.` when no approved
-`(issuer, subject)` record links it to an internal `students.id`.
-This is an intentional security boundary, not an instruction to
-accept a browser-supplied student UUID or bypass ownership checks.
-Provisioning and linking require a separately authorized, audited
-operator workflow; one is **not** implemented by S24.
+In OIDC mode, a valid access token can receive:
 
-## 23. S24 production authentication unavailable (HTTP 503)
+    403 Student account is not provisioned.
 
-Check (without exposing secrets) that the backend process has
-`TIMEWISE_ENVIRONMENT=staging` or `production`,
-`TIMEWISE_AUTH_MODE=oidc`, and valid configured
-`TIMEWISE_OIDC_ISSUER`, `TIMEWISE_OIDC_AUDIENCE`, and
-`TIMEWISE_OIDC_JWKS_URI`. The configured API audience and access-token
-format must match the actual provider; the strict verifier requires
-a supported RS256 RFC 9068-style access token. The selected database
-needs Alembic revision `61bb8a94db37` and an authorized external
-identity record for each provisioned student. Database failures can
-also return 503. Never test against or migrate a valuable database
-without review and backup. See
-`../architecture/S24.6-production-auth-integration.md`.
+This means the verified external identity is not linked to
+an internal TimeWise student account.
+
+The current application supports explicit account registration
+when the operator configures:
+
+    TIMEWISE_SELF_REGISTRATION=enabled
+
+Use the supported account creation interface after Auth0
+authentication. The dedicated account endpoint performs
+registration; ordinary protected functional-area endpoints
+do not automatically create students.
+
+If self-registration is disabled, contact the authorized
+TimeWise administrator for identity provisioning.
+
+See:
+
+- [Auth0 integration](../architecture/S24.8-auth0-integration.md)
+- [Student self-registration](../architecture/S24.9-student-self-registration.md)
+
+Do not bypass the identity mapping or supply an arbitrary
+student UUID from the browser.
+
+## 23. OIDC authentication unavailable (HTTP 503)
+
+Verify the configured authentication mode and backend OIDC
+issuer, audience and JWKS URI without exposing secrets.
+
+The frontend Auth0 audience must correspond to the API
+audience configured in the backend.
+
+The selected database must have the schema required by the
+current checked-out application, including external identity
+mapping and account registration support.
+
+Review the selected database before running Alembic migrations.
+Do not downgrade, reset or recreate a valuable database simply
+to resolve an authentication error.
+
+Identity-storage failures can also result in HTTP 503.
+
+See:
+
+- [Local development configuration](LOCAL_DEVELOPMENT.md)
+- [Auth0 integration](../architecture/S24.8-auth0-integration.md)
+- [Student registration](../architecture/S24.9-student-self-registration.md)
+
+Configured local Auth0 authentication is not evidence of a
+public production deployment.
 
 ## 24. Planning demo endpoint returns HTTP 404
 
@@ -718,3 +766,127 @@ except when both `TIMEWISE_ENVIRONMENT=development` and
 `TIMEWISE_AUTH_MODE=local-demo` are set before application creation.
 A 404 in production, staging, or an unconfigured environment is
 expected. Do not expose this demo route publicly to work around it.
+
+## 25. Historical study-plan explanations are unavailable
+
+Historical revision retrieval now returns the selected
+revision's original archived blocks and stored planning
+evidence where available.
+
+Legacy revisions without generation snapshots can return:
+
+    explanation_available=false
+
+This is an expected historical-data limitation, not a reason
+to regenerate or modify the archived revision.
+
+Historical priority scores are not recalculated using
+current inputs.
+
+A missing or inaccessible revision returns HTTP 404.
+Invalid stored generation evidence encountered during
+serialization may return HTTP 500.
+
+Preserve the historical records and investigate the relevant
+source and validation evidence. Do not fabricate a missing
+snapshot.
+
+## 26. A study-session report returns HTTP 422
+
+A new report is eligible only after the scheduled historical
+study session has ended.
+
+Its timestamp must satisfy:
+
+    session_end <= reported_at <= current_server_time
+
+Typical rejection details include:
+
+- Study session has not ended.
+- Report timestamp must not precede the study session end.
+- Report timestamp must not be in the future.
+
+Check the selected historical block, the reported timestamp
+and the server clock.
+
+Do not alter official historical session times or disable
+validation merely to submit a report.
+
+Rejected reports do not insert confirmed progress or apply
+remaining-effort changes.
+
+Existing exact retries retain their idempotent behaviour.
+Conflicting reports remain prohibited.
+
+## 27. A recovery acceptance request returns HTTP 422
+
+Malformed recovery acceptance requests return sanitized
+validation messages and Cache-Control: no-store.
+
+This protection avoids returning submitted proposal tokens
+or raw request-validation information.
+
+Verify that the request contains the required proposal
+reference and explicit confirmation.
+
+Do not manually modify signed proposal tokens or share them
+in support messages.
+
+A well-formed request without affirmative confirmation
+is also rejected under the explicit-confirmation contract.
+
+HTTP 409 for a stale or otherwise ineligible proposal is a
+separate condition. Retrieve a fresh recovery preview and
+review it before confirming again.
+
+## 28. Recovery acceptance is unavailable
+
+Read-only recovery previews can operate without a signing key.
+
+Explicit acceptance requires a valid backend
+TIMEWISE_RECOVERY_SIGNING_KEY_HEX configuration.
+
+Follow the signing-key setup in LOCAL_DEVELOPMENT.md.
+Do not print, transmit or commit signing material.
+
+A review-required proposal cannot be accepted simply by
+changing the signing configuration.
+
+If an acceptance response is uncertain, inspect the latest
+saved plan and remaining academic effort before initiating
+another recovery operation.
+
+## 29. Recommendation ranking falls back to keyword matching
+
+The default hybrid recommendation strategy can use semantic
+embeddings and keyword ranking.
+
+If the embedding model cannot be loaded, the application
+can fall back to keyword ranking.
+
+The supported keyword-only configuration is:
+
+    TIMEWISE_RESOURCE_RANKING=keyword
+
+This avoids the embedding-model download requirement.
+
+Review backend configuration and model availability before
+diagnosing this as a recommendation failure.
+
+Do not describe a keyword-fallback result as evidence that
+semantic ranking executed successfully.
+
+## 30. Historical and current validation evidence
+
+Earlier Architectural Release and M9 test totals describe
+their original execution checkpoints.
+
+For the current FA2 corrective contracts, consult:
+
+- [API contract matrix](../architecture/API_CONTRACT_MATRIX.md)
+- [Historical retrieval validation](../testing/TIM-311-historical-explanation-retrieval.md)
+- [Temporal reporting validation](../testing/TIM-312-temporal-report-validation.md)
+- [Acceptance validation protection](../testing/TIM-313-recovery-validation-redaction.md)
+
+Consolidated corrective integration verification remains
+a separate release checkpoint.

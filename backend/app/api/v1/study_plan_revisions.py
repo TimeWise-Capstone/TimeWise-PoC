@@ -1,6 +1,6 @@
 """Authenticated FA2 study-plan history discovery endpoints."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Annotated
 from uuid import UUID
 
@@ -10,9 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_student_id
 from app.api.v1.persistent_planning import get_db_session
-from app.api.v1.planning_schemas import (
-    IntervalSchema,
-    StudyBlockResponse,
+from app.api.v1.persistent_planning_adapter import (
+    study_plan_to_response,
 )
 from app.api.v1.study_plan_revisions_schemas import (
     HistoricalStudyPlanRevisionResponse,
@@ -27,9 +26,6 @@ from app.infrastructure.repositories.study_plan_revision_reader import (
     SqlAlchemyStudyPlanRevisionReader,
 )
 
-
-MINUTE = timedelta(minutes=1)
-
 router = APIRouter(
     prefix="/api/v1/planning",
     tags=["Study Plan History"],
@@ -43,18 +39,6 @@ def _utc(value: datetime) -> datetime:
         return value.replace(tzinfo=timezone.utc)
 
     return value.astimezone(timezone.utc)
-
-
-def _block_response(block) -> StudyBlockResponse:
-    return StudyBlockResponse(
-        id=block.id,
-        task_id=block.task_id,
-        interval=IntervalSchema(
-            start_at=block.interval.start_at,
-            end_at=block.interval.end_at,
-        ),
-        duration_minutes=block.duration // MINUTE,
-    )
 
 
 @router.get(
@@ -124,7 +108,7 @@ def get_historical_study_plan_revision(
     student_id: Annotated[UUID, Depends(get_current_student_id)],
     session: Annotated[Session, Depends(get_db_session)],
 ) -> HistoricalStudyPlanRevisionResponse:
-    """Return original archived blocks from a student-owned revision."""
+    """Return the archived plan and its original generation evidence."""
 
     revision = SqlAlchemyStudyPlanRevisionReader(
         session
@@ -136,14 +120,23 @@ def get_historical_study_plan_revision(
             detail="Study plan revision not found.",
         )
 
+    # Serialize the selected revision, never the current plan.
+    # Only public typed fields are extracted from the stored snapshot.
+    try:
+        historical = study_plan_to_response(
+            revision.plan,
+            result_snapshot=revision.result_snapshot,
+        )
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=500,
+            detail="Historical generation evidence is invalid.",
+        ) from None
+
     return HistoricalStudyPlanRevisionResponse(
-        plan_id=revision.plan.id,
+        **historical.model_dump(),
         revision_id=revision.revision_id,
         revision_number=revision.revision_number,
         generated_at=revision.generated_at,
         snapshot_present=revision.result_snapshot is not None,
-        blocks=tuple(
-            _block_response(block)
-            for block in revision.plan.blocks
-        ),
     )

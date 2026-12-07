@@ -1,6 +1,6 @@
 # TimeWise — Local Development Guide
 
-Sheridan College | INFO 49635 | Architectural Release
+Sheridan College | INFO 49635 | Elaboration Release Candidate
 
 ## 1. Purpose
 
@@ -14,14 +14,20 @@ The supported local development architecture is:
 - PostgreSQL 18 — database, Docker, port 5432
 - Alembic — database schema migrations
 - Local-demo bearer authentication — development only
-- S24 backend OIDC/JWT verifier and identity-mapping code (not a configured
-  frontend login or public deployment)
+- Provider-neutral OIDC/JWT verification and external identity mapping
+- Auth0 browser authentication and explicit account registration,
+  when the required configuration is available
 
 React and FastAPI run on the host computer. PostgreSQL runs in
 Docker.
 
-This is a local development configuration, not a production
-deployment or production authentication system.
+This guide describes local development of the integrated
+TimeWise proof of concept.
+
+The application supports configured Auth0 authentication as
+well as development-only demo authentication. Running Auth0
+locally does not establish public deployment or production
+operational readiness.
 
 ## 2. Prerequisites
 
@@ -133,6 +139,31 @@ TIMEWISE_AUTH_MODE=local-demo
 
 See the README's "Running locally: demo or Auth0 login" section
 for the Auth0 login mode.
+
+The supported mode combinations are:
+
+| Environment | Authentication mode | Purpose |
+| --- | --- | --- |
+| development | local-demo | Local development with a configured demo student |
+| staging | oidc | Configured Auth0 login and integrated verification |
+| production | oidc | Production authentication configuration, subject to deployment readiness |
+
+Unsupported combinations fail closed.
+
+OIDC mode requires valid backend issuer, audience and JWKS
+configuration, matching frontend Auth0 configuration, and
+an available identity store.
+
+Explicit self-registration is available when
+TIMEWISE_SELF_REGISTRATION=enabled. Otherwise, students
+require an authorized identity link.
+
+Logging in to Auth0 does not by itself bypass TimeWise's
+internal student registration and ownership requirements.
+
+Restart both application servers when switching modes.
+Do not weaken authentication or ownership validation to
+work around configuration errors.
 
 Use a unique random password, UUID, and token for your local
 workspace.
@@ -600,54 +631,131 @@ were skipped; do not treat the skipped tests as passed.
 
 ## 12. Current implementation boundaries
 
-The backend currently supports:
+The following summary reflects the reviewed Elaboration
+source as of December 7, 2026.
 
-- Persistent authenticated courses
-- Persistent academic tasks
-- Student availability and commitments
-- Deterministic study-plan generation and regeneration
-- Persisted study-plan retrieval
-- Student-scoped ownership checks
+For detailed source-to-model correspondence, see
+[Model-to-Code Traceability](../architecture/model-traceability.md).
 
-The older demonstration planning endpoint additionally provides
-priority explanations and allocation details, but does not
-persist its generated plan.
+### FA1 - Academic Intake
 
-The persistent planning response includes saved study blocks,
-scheduled minutes, original `priorities` and `allocations`, the
-`evaluated_at` timestamp, and `explanation_available` status.
-The snapshot is preserved when a plan is recovered via
-`GET /api/v1/planning/plans/{plan_id}` or
-`GET /api/v1/planning/plans/latest`. Older plans without snapshot
-metadata can report `explanation_available=false`.
+- Student-scoped course and assessment persistence.
+- Course deletion subject to confirmed-assessment and
+  planning-data restrictions.
+- Text-based syllabus PDF extraction and reviewable suggestions.
+- Explicit assessment confirmation and deterministic FA2
+  academic-task handoff.
 
-Since M8 PR #9, the React Study Plan page generates plans from
-*saved* academic inputs, retrieves the latest plan on load, and
-blocks generation while edits remain unsaved. The older stateless
-demo endpoint is restricted to explicit local-demo applications.
-S22 adds reusable application-scoped SQLAlchemy engine lifecycle management;
-S23 serializes competing same-student PostgreSQL plan-generation requests.
-S24 supplies backend OIDC access-token verification and database-backed
-external identity resolution without a production frontend login or automatic
-account provisioning.
-FA1 manual assessment persistence/confirmation and the FA2 task handoff are implemented; the S25 edit fix passed local regression/refresh checks. PDF upload/extraction remains incomplete.
-FA3 now reads saved courses, tasks and plans for its read-only workload dashboard;
-FA4 has an authenticated curated keyword recommendation/feedback workflow.
-Local S25 verification remains historical evidence.
-M9.6.8 now additionally verifies explicit FA2 recovery acceptance,
-transactional persistence and actual browser-to-PostgreSQL recovery.
+Scanned-document OCR and unsupported input formats are
+outside the verified implementation scope.
 
-Manual study-block overrides, autonomous recovery, longitudinal
-adherence analytics, learned recommendations, production IdP
-integration and AWS deployment remain separate capabilities.
+### FA2 - Explainable Scheduling and Adaptive Recovery
 
-See `docs/architecture/FA2_M9_COMPLETION_2026-11-25.md` and
-`docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md`.
+- Persistent academic tasks, availability and commitments.
+- Deterministic priority scoring and feasible allocation.
+- Persistent generation, regeneration and latest-plan retrieval.
+- Original explanation snapshots and historical revisions.
+- Confirmed study-session reporting.
+- Read-only recovery previews.
+- Explicit recovery acceptance and transactional persistence.
 
-PDF extraction, a working production frontend login/identity-provider rollout,
-and cloud deployment must not be represented as complete without separate
-verification. For backend identity contract and operator requirements, see
-`docs/architecture/S24.6-production-auth-integration.md`.
+The persistent planning API returns original priority and
+allocation evidence, including the evaluation timestamp,
+where a stored generation snapshot exists.
+
+Historical revision retrieval exposes the selected revision's
+original recorded evidence rather than recalculating it.
+
+A legacy revision without a generation snapshot can return
+explanation_available=false while retaining its archived
+study blocks.
+
+New session reports must satisfy:
+
+    session_end <= reported_at <= current_server_time
+
+Temporally invalid reports return HTTP 422 without inserting
+a report or applying academic progress. Exact retries retain
+their established idempotent semantics.
+
+Malformed recovery acceptance requests receive sanitized
+HTTP 422 responses with Cache-Control: no-store and without
+exposing submitted proposal tokens.
+
+Explicit recovery acceptance requires the configured
+backend proposal-signing key.
+
+Initial study-plan acceptance before persistence and manual
+study-block adjustment remain outstanding requirements.
+The implemented recovery workflow is student-initiated;
+autonomous recovery is not established by this implementation.
+
+### FA3 - Student Experience and Analytics
+
+The source includes workload views, study-time summaries,
+adherence metrics, activity heatmaps, study streaks, persisted
+reminder preferences and in-app reminder functionality.
+
+The activity heatmap's actual-minute field is derived from
+elapsed scheduled blocks, and streaks use scheduled study
+dates. These are not direct measurements of confirmed
+completed session effort.
+
+External notification delivery is not established.
+
+### FA4 - Personalization and Learning Resources
+
+The source includes authenticated recommendations and feedback,
+configurable keyword and hybrid semantic-ranking strategies,
+and a personalized effort-estimation backend.
+
+Keyword ranking is available without an embedding model.
+Hybrid ranking can fall back to keyword ranking when the
+embedding model cannot be loaded.
+
+The effort-estimation endpoint provides a read-only suggestion.
+A fully integrated student-facing estimation workflow has
+not been established in the reviewed frontend source.
+
+Reported completed effort remains bounded by the planned
+session duration and must not be interpreted as unrestricted
+actual elapsed study time.
+
+### Shared infrastructure
+
+The application uses SQLAlchemy repositories, PostgreSQL,
+Alembic migrations, student-scoped transaction coordination,
+OIDC/JWT verification and external identity mapping.
+
+Configured Auth0 browser login and explicit account
+registration are implemented.
+
+Local-demo mode and the stateless demonstration planning
+endpoint remain restricted to the intended development mode.
+
+A publicly deployed cloud environment, independent-user
+acceptance and complete cross-FA live verification are
+separate outstanding matters.
+
+### Verification evidence
+
+Historical Architectural Release and M9 results remain
+available in their dated engineering records.
+
+See:
+
+- [FA2 M9 completion](../architecture/FA2_M9_COMPLETION_2026-11-25.md)
+- [Historical test plan](../testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md)
+- [API contracts](../architecture/API_CONTRACT_MATRIX.md)
+- [Historical explanation correction](../testing/TIM-311-historical-explanation-retrieval.md)
+- [Temporal reporting correction](../testing/TIM-312-temporal-report-validation.md)
+- [Recovery validation protection](../testing/TIM-313-recovery-validation-redaction.md)
+
+The three FA2 corrective implementations passed their
+recorded targeted validation.
+
+Consolidated integration verification and formal release
+closure remain outstanding.
 
 ## 13. Daily development workflow
 
@@ -688,7 +796,8 @@ With the backend signing key configured:
 
 1. Open the Study Plan page and retrieve the saved plan.
 2. Select the current historical revision.
-3. Record required session progress explicitly.
+3. Record required session progress explicitly for eligible
+   sessions that have already ended.
 4. Generate a recovery preview.
 5. Review protected sessions, new allocations and any shortfall.
 6. Explicitly confirm and accept an eligible proposal.
@@ -697,6 +806,16 @@ With the backend signing key configured:
 
 Review-required results cannot be accepted.
 Cancelling confirmation does not persist recovery.
+
+Historical revision inspection is read-only and may display
+the original stored priority explanations and allocations.
+
+A new report submitted before the session ends, or with an
+invalid reporting timestamp, is rejected without persistence.
+
+Malformed recovery acceptance requests return sanitized
+HTTP 422 validation responses. This is distinct from stale
+or otherwise ineligible recovery proposals.
 
 If an acceptance response is uncertain, retry the exact proposal
 while the current interface retains it, or reload to inspect

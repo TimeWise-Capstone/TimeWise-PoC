@@ -7,6 +7,11 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+
+from tests.infrastructure._postgres_test_safety import (
+    isolated_url_matches,
+    require_isolated_database,
+)
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -34,11 +39,11 @@ def test_study_plan_save_load_replace_and_ownership():
         if (
             engine.url.drivername != "postgresql+psycopg"
             or engine.url.host != "127.0.0.1"
-            or engine.url.port != 5432
-            or engine.url.database != "timewise_dev"
-            or engine.url.username != "timewise_dev"
+            or not isolated_url_matches(engine.url, "general")
         ):
-            pytest.fail("Expected local TimeWise development database.")
+            pytest.fail("Expected an explicit isolated PostgreSQL test database.")
+
+        require_isolated_database(engine, "general")
 
         student_a, student_b = uuid4(), uuid4()
         course_a, course_b = uuid4(), uuid4()

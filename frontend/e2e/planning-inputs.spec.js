@@ -1,4 +1,25 @@
 import { test, expect } from "@playwright/test";
+// These functional tests use mocked API responses.
+// Establish a synthetic session before entering protected routes.
+// Auth0 login behaviour is tested separately in auth.spec.js.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window.location.origin !== "http://127.0.0.1:5173") {
+      return;
+    }
+
+    sessionStorage.setItem(
+      "timewise.auth.access_token",
+      "test-access-token"
+    );
+
+    sessionStorage.setItem(
+      "timewise.auth.expires_at",
+      "4102444800000"
+    );
+  });
+});
+
 
 const COURSE_ID = "11111111-1111-4111-8111-111111111111";
 

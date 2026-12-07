@@ -339,6 +339,24 @@ class SqlAlchemyStudySessionReportRepository:
                 "Conflicting study-session report already exists."
             )
 
+        # Validate temporal eligibility only for new reports.
+        # Existing exact retries retain their original semantics.
+        now = datetime.now(timezone.utc)
+        block_end = self._stored_utc(block.end_at)
+
+        if now < block_end:
+            raise ValueError("Study session has not ended.")
+
+        if normalized_time < block_end:
+            raise ValueError(
+                "Report timestamp must not precede the study session end."
+            )
+
+        if normalized_time > now:
+            raise ValueError(
+                "Report timestamp must not be in the future."
+            )
+
         record = StudySessionReportRecord(
             revision_id=revision_id,
             block_id=block_id,
@@ -346,7 +364,7 @@ class SqlAlchemyStudySessionReportRepository:
             planned_minutes=planned_minutes,
             completed_minutes=candidate.completed_minutes,
             reported_at=normalized_time,
-            recorded_at=datetime.now(timezone.utc),
+            recorded_at=now,
         )
 
         self._session.add(record)

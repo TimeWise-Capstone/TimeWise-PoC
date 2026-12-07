@@ -12,6 +12,12 @@ from threading import Condition
 from uuid import uuid4
 
 import pytest
+
+from tests.infrastructure._postgres_test_safety import (
+    expected_migration_head,
+    isolated_url_matches,
+    require_isolated_database,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, delete, event, inspect, select
 from sqlalchemy.engine import make_url
@@ -41,9 +47,9 @@ def test_same_student_simultaneous_plan_generation_is_serialized(monkeypatch):
     if not (
         parsed.drivername == "postgresql+psycopg"
         and parsed.host == "127.0.0.1"
-        and parsed.port == 5432
+        and isolated_url_matches(parsed, "legacy")
         and parsed.database == "timewise_s23_test"
-        and parsed.username == "timewise_dev"
+        and parsed.username == "timewise_s23_test"
     ):
         pytest.fail("Refusing any database other than local timewise_s23_test.")
 
@@ -64,6 +70,8 @@ def test_same_student_simultaneous_plan_generation_is_serialized(monkeypatch):
     engine = create_engine(database_url, pool_pre_ping=True)
     seeded = False
     try:
+        require_isolated_database(engine, "legacy")
+
         required = ["students", "courses", "academic_tasks", "availability_windows",
                     "study_plans", "study_blocks"]
         missing = [name for name in required if not inspect(engine).has_table(name)]
@@ -161,12 +169,60 @@ def test_same_student_simultaneous_plan_generation_is_serialized(monkeypatch):
                 ).all()
             assert len(persisted_blocks) == len(saved.json()["blocks"])
 
+        print("PASS: Original S23 functional assertions completed.")
+
     finally:
         # Delete only our randomly generated test records in the isolated test DB.
         try:
             if seeded:
                 with engine.begin() as conn:
                     conn.execute(delete(StudyBlockRecord).where(StudyBlockRecord.plan_id == plan_id))
+                    # Test-only cleanup for the current revision schema.
+                    # Restrict every deletion to the synthetic plan owner.
+                    from sqlalchemy import text as cleanup_sql
+
+                    fixture_parameters = {
+                        "plan_id": plan_id,
+                        "student_id": student_id,
+                    }
+
+                    owned_revisions = (
+                        "SELECT r.id FROM study_plan_revisions r "
+                        "JOIN study_plans p ON p.id = r.plan_id "
+                        "WHERE p.id = :plan_id AND p.student_id = :student_id"
+                    )
+
+                    for child_table in (
+                        "study_session_reports",
+                        "study_plan_revision_blocks",
+                    ):
+                        conn.execute(
+                            cleanup_sql(
+                                f"DELETE FROM {child_table} "
+                                f"WHERE revision_id IN ({owned_revisions})"
+                            ),
+                            fixture_parameters,
+                        )
+
+                    conn.execute(
+                        cleanup_sql(
+                            "DELETE FROM study_plan_revisions "
+                            f"WHERE id IN ({owned_revisions})"
+                        ),
+                        fixture_parameters,
+                    )
+
+                    assert conn.execute(
+                        cleanup_sql(
+                            f"SELECT COUNT(*) FROM ({owned_revisions}) AS remaining"
+                        ),
+                        fixture_parameters,
+                    ).scalar_one() == 0
+
+                    print(
+                        "PASS: S23 revision-dependent fixture records removed."
+                    )
+
                     conn.execute(delete(StudyPlanRecord).where(StudyPlanRecord.id == plan_id))
                     conn.execute(delete(AvailabilityWindowRecord).where(AvailabilityWindowRecord.id == window_id))
                     conn.execute(delete(AcademicTaskRecord).where(AcademicTaskRecord.id == task_id))
