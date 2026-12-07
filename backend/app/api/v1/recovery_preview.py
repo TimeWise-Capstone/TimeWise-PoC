@@ -4,7 +4,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_student_id
@@ -73,6 +76,71 @@ def recovery_server_now() -> datetime:
 router = APIRouter(
     prefix="/api/v1/planning/revisions",
     tags=["Recovery Preview", "Recovery Acceptance"],
+)
+
+
+class RecoveryAcceptanceRoute(APIRoute):
+    """Prevent sensitive request data from entering validation responses."""
+
+    def get_route_handler(self):
+        original_handler = super().get_route_handler()
+
+        async def protected_handler(request: Request) -> Response:
+            try:
+                return await original_handler(request)
+            except RequestValidationError as exc:
+                # Map known validation failures to fixed safe messages.
+                # Never serialize request values, arbitrary field names,
+                # raw exception messages or validation context.
+                messages = []
+
+                for error in exc.errors():
+                    location = tuple(error.get("loc", ()))
+                    kind = error.get("type")
+
+                    if location == ("body", "confirmed"):
+                        message = (
+                            "confirmed is required."
+                            if kind == "missing"
+                            else "confirmed must be a boolean."
+                        )
+                    elif location == ("body", "proposal_token"):
+                        message = (
+                            "proposal_token is required."
+                            if kind == "missing"
+                            else (
+                                "proposal_token must be a non-empty "
+                                "string of permitted length."
+                            )
+                        )
+                    elif location == ("path", "revision_id"):
+                        message = "Invalid revision identifier."
+                    elif kind == "extra_forbidden":
+                        message = (
+                            "Unexpected request fields are not allowed."
+                        )
+                    else:
+                        message = "Invalid recovery confirmation request."
+
+                    if message not in messages:
+                        messages.append(message)
+
+                return JSONResponse(
+                    status_code=422,
+                    content={
+                        "detail": (
+                            " ".join(messages)
+                            or "Invalid recovery confirmation request."
+                        )
+                    },
+                    headers={"Cache-Control": "no-store"},
+                )
+
+        return protected_handler
+
+
+acceptance_router = APIRouter(
+    route_class=RecoveryAcceptanceRoute,
 )
 
 
@@ -349,7 +417,7 @@ def preview_historical_recovery(
         )
 
 
-@router.post(
+@acceptance_router.post(
     "/{revision_id}/recovery/accept",
     response_model=RecoveryAcceptanceResponse,
     responses={
@@ -439,3 +507,6 @@ def accept_historical_recovery(
             result_snapshot=accepted.result_snapshot,
         ),
     )
+
+
+router.include_router(acceptance_router)
