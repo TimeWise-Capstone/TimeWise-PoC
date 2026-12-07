@@ -22,6 +22,119 @@ function formatHistoricalTime(value) {
   });
 }
 
+function HistoricalPlanningEvidence({ detail, taskById }) {
+  const available =
+    detail.explanation_available === true &&
+    Array.isArray(detail.priorities) &&
+    Array.isArray(detail.allocations);
+
+  function taskTitle(taskId) {
+    return taskById[taskId]?.title ?? `Study task (${taskId})`;
+  }
+
+  return (
+    <section aria-label="Historical planning evidence">
+      <h3>Historical Planning Evidence</h3>
+
+      <p className="tp-panel-subtext">
+        Original saved planning evidence for this revision.
+        Task titles may reflect current academic records.
+        Priority scores are not recalculated.
+      </p>
+
+      {Number.isInteger(detail.total_scheduled_minutes) && (
+        <p>
+          Scheduled effort: {detail.total_scheduled_minutes} min
+        </p>
+      )}
+
+      {!available ? (
+        <p className="tp-panel-subtext">
+          Historical explanations are unavailable for this revision.
+        </p>
+      ) : (
+        <>
+          <p className="tp-panel-subtext">
+            Original evaluation:{" "}
+            {formatHistoricalTime(detail.evaluated_at)}
+          </p>
+
+          <p>
+            Unallocated effort:{" "}
+            {detail.allocations.reduce(
+              (total, item) => total + item.unallocated_minutes,
+              0,
+            )} min
+          </p>
+
+          <h4>Original Priority Rankings</h4>
+
+          {detail.priorities.length === 0 ? (
+            <p className="tp-panel-subtext">
+              No priority rankings were recorded for this revision.
+            </p>
+          ) : (
+            <ol aria-label="Original priority rankings">
+              {detail.priorities.map((priority) => (
+                <li key={priority.task_id}>
+                  <strong>
+                    Rank {priority.rank}: {taskTitle(priority.task_id)}
+                  </strong>
+
+                  <p>Priority score: {priority.total_score}</p>
+
+                  <p className="tp-panel-subtext">
+                    Available before deadline:{" "}
+                    {priority.available_minutes_before_deadline} min
+                    {" ? "}
+                    Capacity shortfall:{" "}
+                    {priority.capacity_shortfall_minutes} min
+                  </p>
+
+                  <ul>
+                    {priority.contributions.map((contribution) => (
+                      <li key={contribution.factor}>
+                        <strong>
+                          {contribution.factor.replaceAll("_", " ")}
+                          {": "}
+                          {contribution.points} points
+                        </strong>
+                        <div>{contribution.reason}</div>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          <h4>Original Task Allocations</h4>
+
+          {detail.allocations.length === 0 ? (
+            <p className="tp-panel-subtext">
+              No task allocations were recorded for this revision.
+            </p>
+          ) : (
+            <ul aria-label="Original task allocations">
+              {detail.allocations.map((allocation) => (
+                <li key={allocation.task_id}>
+                  <strong>{taskTitle(allocation.task_id)}</strong>
+                  <div>
+                    Allocated: {allocation.allocated_minutes} min
+                  </div>
+                  <div>
+                    Unallocated: {allocation.unallocated_minutes} min
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 /**
  * FA2 — Read-only, student-owned historical study plan explorer.
  *
@@ -277,6 +390,11 @@ export default function StudyPlanHistory({
                   ))}
                 </ul>
               )}
+
+              <HistoricalPlanningEvidence
+                detail={detail}
+                taskById={taskById}
+              />
 
               <fieldset
                 className="tw-planning-fieldset"

@@ -472,3 +472,225 @@ def test_revision_discovery_does_not_modify_database(api):
     assert detail.status_code == 200
 
     assert fingerprint(engine) == before
+
+
+# TIM-311: Expose original explanation evidence without recalculation.
+
+def seed_distinct_historical_snapshots(engine, ids):
+    evidence = {}
+
+    with Session(engine) as session:
+        with session.begin():
+            for number, score, reason, unallocated in (
+                (1, "42.25", "Original capacity explanation.", 60),
+                (2, "31.50", "Revised capacity explanation.", 90),
+            ):
+                revision_id = ids[f"revision_{number}"]
+
+                record = session.get(
+                    StudyPlanRevisionRecord,
+                    revision_id,
+                )
+
+                assert record is not None
+
+                stored = snapshot(ids["owner_task"])
+
+                stored["evaluated_at"] = at(
+                    7 + number
+                ).isoformat()
+
+                stored["priorities"] = [
+                    {
+                        "rank": 1,
+                        "task_id": str(ids["owner_task"]),
+                        "total_score": score,
+                        "available_minutes_before_deadline": 60,
+                        "capacity_shortfall_minutes": unallocated,
+                        "contributions": [
+                            {
+                                "factor": "capacity",
+                                "points": score,
+                                "reason": reason,
+                            }
+                        ],
+                    }
+                ]
+
+                stored["allocations"][0][
+                    "unallocated_minutes"
+                ] = unallocated
+
+                # Synthetic internal-only metadata must never
+                # be returned through the public response.
+                stored["internal_test_metadata"] = {
+                    "marker": "TIM-311-INTERNAL-ONLY"
+                }
+
+                record.result_snapshot = stored
+
+                evidence[number] = stored
+
+    return evidence
+
+
+@pytest.mark.parametrize("number", [1, 2])
+def test_historical_explanation_matches_selected_revision(
+    api, number,
+):
+    client, engine, ids = api
+
+    evidence = seed_distinct_historical_snapshots(
+        engine, ids
+    )
+
+    expected = evidence[number]
+    revision_id = ids[f"revision_{number}"]
+
+    before = fingerprint(engine)
+
+    response = client.get(
+        detail_url(revision_id),
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200, response.text
+
+    payload = response.json()
+
+    repeated = client.get(
+        detail_url(revision_id),
+        headers=HEADERS,
+    )
+
+    assert repeated.status_code == 200
+    assert repeated.json() == payload
+
+    assert fingerprint(engine) == before
+
+    assert payload["revision_id"] == str(revision_id)
+    assert payload["revision_number"] == number
+    assert payload["snapshot_present"] is True
+    assert len(payload["blocks"]) == 1
+
+    assert "result_snapshot" not in payload
+    assert "TIM-311-INTERNAL-ONLY" not in response.text
+
+    assert payload.get("explanation_available") is True, (
+        "Historical explanation availability is not exposed."
+    )
+
+    assert payload["total_scheduled_minutes"] == 60
+
+    assert datetime.fromisoformat(
+        payload["evaluated_at"]
+    ) == datetime.fromisoformat(
+        expected["evaluated_at"]
+    )
+
+    assert len(payload["priorities"]) == 1
+
+    priority = payload["priorities"][0]
+    original_priority = expected["priorities"][0]
+
+    assert priority["rank"] == original_priority["rank"]
+    assert priority["task_id"] == original_priority["task_id"]
+
+    assert Decimal(str(priority["total_score"])) == Decimal(
+        original_priority["total_score"]
+    )
+
+    assert priority["available_minutes_before_deadline"] == 60
+
+    assert priority["capacity_shortfall_minutes"] == (
+        original_priority["capacity_shortfall_minutes"]
+    )
+
+    assert len(priority["contributions"]) == 1
+
+    contribution = priority["contributions"][0]
+
+    assert contribution["factor"] == "capacity"
+
+    assert contribution["reason"] == (
+        original_priority["contributions"][0]["reason"]
+    )
+
+    assert Decimal(str(contribution["points"])) == Decimal(
+        original_priority["contributions"][0]["points"]
+    )
+
+    assert payload["allocations"] == expected["allocations"]
+
+
+def test_legacy_revision_has_no_fabricated_explanation(api):
+    client, engine, ids = api
+
+    with Session(engine) as session:
+        with session.begin():
+            revision = session.get(
+                StudyPlanRevisionRecord,
+                ids["revision_1"],
+            )
+
+            assert revision is not None
+
+            revision.result_snapshot = None
+
+    before = fingerprint(engine)
+
+    response = client.get(
+        detail_url(ids["revision_1"]),
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 200, response.text
+
+    payload = response.json()
+
+    assert fingerprint(engine) == before
+    assert payload["snapshot_present"] is False
+    assert len(payload["blocks"]) == 1
+
+    assert payload.get("explanation_available") is False, (
+        "Legacy explanation availability is not exposed."
+    )
+
+    assert payload["evaluated_at"] is None
+    assert payload["priorities"] == []
+    assert payload["allocations"] == []
+    assert payload["total_scheduled_minutes"] == 60
+
+
+def test_historical_explanation_preserves_security_boundary(api):
+    client, engine, ids = api
+
+    seed_distinct_historical_snapshots(engine, ids)
+
+    before = fingerprint(engine)
+
+    owned = client.get(
+        detail_url(ids["revision_1"]),
+        headers=HEADERS,
+    )
+
+    assert owned.status_code == 200
+    assert "result_snapshot" not in owned.json()
+    assert "student_id" not in owned.json()
+    assert "internal_test_metadata" not in owned.json()
+    assert "TIM-311-INTERNAL-ONLY" not in owned.text
+
+    foreign = client.get(
+        detail_url(ids["other_revision"]),
+        headers=HEADERS,
+    )
+
+    assert foreign.status_code == 404
+
+    anonymous = client.get(
+        detail_url(ids["revision_1"])
+    )
+
+    assert anonymous.status_code in (401, 403)
+
+    assert fingerprint(engine) == before
