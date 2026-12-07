@@ -13,6 +13,12 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
+
+from tests.infrastructure._postgres_test_safety import (
+    expected_migration_head,
+    isolated_url_matches,
+    require_isolated_database,
+)
 from sqlalchemy import create_engine, delete, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
@@ -45,7 +51,7 @@ def isolated_students():
     if (
         url.drivername != "postgresql+psycopg"
         or url.host != "127.0.0.1"
-        or url.port != 55432
+        or not isolated_url_matches(url, "fa2_lock")
         or url.database != "timewise_fa2_recovery_test"
         or url.username != "timewise_fa2_test"
         or url.query
@@ -65,6 +71,8 @@ def isolated_students():
     seeded = False
 
     try:
+        require_isolated_database(engine, "fa2_lock")
+
         with Session(engine) as session:
             with session.begin():
 
@@ -82,7 +90,7 @@ def isolated_students():
 
                 assert database_name == "timewise_fa2_recovery_test"
                 assert database_user == "timewise_fa2_test"
-                assert migration == "d9e63f2a718b"
+                assert migration == expected_migration_head()
 
                 existing_count = session.scalar(
                     select(func.count()).select_from(StudentRecord)

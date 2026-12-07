@@ -7,6 +7,11 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+
+from tests.infrastructure._postgres_test_safety import (
+    isolated_url_matches,
+    require_isolated_database,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -47,12 +52,12 @@ def test_authenticated_http_plan_persists_and_replans(monkeypatch):
     if (
         engine.url.drivername != "postgresql+psycopg"
         or engine.url.host != "127.0.0.1"
-        or engine.url.port != 5432
-        or engine.url.database != "timewise_dev"
-        or engine.url.username != "timewise_dev"
+        or not isolated_url_matches(engine.url, "general")
     ):
         engine.dispose()
-        pytest.fail("Expected local TimeWise development database.")
+        pytest.fail("Expected an explicit isolated PostgreSQL test database.")
+
+    require_isolated_database(engine, "general")
 
     student_id = uuid4()
     other_student_id = uuid4()

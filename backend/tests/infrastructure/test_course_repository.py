@@ -6,6 +6,11 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
+
+from tests.infrastructure._postgres_test_safety import (
+    isolated_url_matches,
+    require_isolated_database,
+)
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
@@ -35,11 +40,11 @@ def test_course_persistence_and_student_ownership():
         if (
             engine.url.drivername != "postgresql+psycopg"
             or engine.url.host != "127.0.0.1"
-            or engine.url.port != 5432
-            or engine.url.database != "timewise_dev"
-            or engine.url.username != "timewise_dev"
+            or not isolated_url_matches(engine.url, "general")
         ):
-            pytest.fail("Expected local TimeWise development database.")
+            pytest.fail("Expected an explicit isolated PostgreSQL test database.")
+
+        require_isolated_database(engine, "general")
 
         course = Course(
             id=course_id,
