@@ -155,9 +155,14 @@ Supporting documentation:
 | Study-time, adherence, recovery notice, heatmap and streak metrics | `backend/app/api/v1/analytics.py` |
 | Reminder preference persistence | `backend/app/api/v1/reminder_preferences.py`, `backend/app/infrastructure/models/reminder_preference.py` |
 | In-app reminders | `frontend/src/components/StudyReminderBanner.jsx`, `frontend/src/services/reminders.js` |
+| FA3 browser verification | `frontend/e2e/fa3-dashboard.spec.js`, `frontend/e2e/fa3-home.spec.js`, `frontend/e2e/fa3-analytics.spec.js`, `frontend/e2e/fa3-reminders.spec.js`, `frontend/e2e/fa3-responsive.spec.js` |
 
 Analytics endpoints and persisted reminder preferences are
 implemented in source.
+
+The activity-heatmap endpoint is implemented but is not yet
+presented in the React interface. Planned-versus-completed
+trend views (TIM-31) remain outstanding.
 
 Study-time consumption is calculated from estimated effort
 minus remaining effort.
@@ -222,6 +227,8 @@ to functional-area owner review and integrated verification.
 | External identity mapping | `backend/app/infrastructure/repositories/external_identity_repository.py` |
 | Student registration | `backend/app/infrastructure/repositories/student_registration_repository.py` |
 | Frontend authentication | `frontend/src/services/AuthContext.jsx`, `frontend/src/services/authClient.js` |
+| Sign-in, sign-up and callback screens | `frontend/src/pages/Login.jsx`, `frontend/src/pages/AuthCallback.jsx`, `frontend/src/pages/Logout.jsx`, `frontend/src/components/RequireAuth.jsx` |
+| Frontend account registration client | `frontend/src/services/accountApi.js` |
 | Database lifecycle | `backend/app/infrastructure/database.py` |
 | ORM persistence | `backend/app/infrastructure/models/`, `backend/app/infrastructure/repositories/` |
 | Database migrations | `backend/migrations/` |
