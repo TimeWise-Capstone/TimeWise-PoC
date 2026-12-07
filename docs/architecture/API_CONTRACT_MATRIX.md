@@ -30,6 +30,28 @@ Final regression recorded 1198 fresh passing cases, a successful
 production build and a separate successful live FA2 recovery
 journey. See [FA2 completion record](FA2_M9_COMPLETION_2026-11-25.md).
 
+**Elaboration corrective update (December 7, 2026):**
+
+The FA2 corrective branch `fix/fa2-elaboration-validation` contains
+TIM-311 historical explanation retrieval, TIM-312 temporal reporting
+validation and TIM-313 recovery acceptance validation protection.
+
+All three corrections have passed their recorded targeted automated
+validation. TIM-311 also passed its dedicated browser/API/PostgreSQL
+formal retest, and TIM-312 passed its dedicated API/PostgreSQL formal
+retest.
+
+The FA2 contract amendments are documented in Sections 3.3.1 and 3.3.2.
+These corrections do not introduce new public endpoints or database
+schema changes.
+
+Consolidated integration verification, final formal Test Case status
+updates and corrective release closure remain pending.
+
+The historical cross-FA route inventory and earlier validation records
+are retained. This FA2 corrective update does not constitute a fresh
+inventory or acceptance assessment of the other functional areas.
+
 **Repository location:** `docs/architecture/API_CONTRACT_MATRIX.md`
 **Related Jira:** [TIM-225](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-225) · [TIM-226](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-226) · [TIM-38](https://sheridancollege-team-zwaqthlv.atlassian.net/browse/TIM-38)
 
@@ -207,7 +229,57 @@ Content-Type: application/json
 
 **Historical revisions:** Revision discovery and detail endpoints are read-only and student-scoped. Historical block evidence is not replaced by later plan generation.
 
+**TIM-311 - Historical planning evidence:** The historical revision detail endpoint, `GET /api/v1/planning/revisions/{revision_id}`, returns `HistoricalStudyPlanRevisionResponse`, which extends `PersistedStudyPlanResponse`.
+
+| Historical response field | Contract |
+| --- | --- |
+| `plan_id` | Inherited study-plan UUID |
+| `revision_id` | Selected historical revision UUID |
+| `revision_number` | Saved revision number |
+| `generated_at` | Nullable original generation timestamp |
+| `snapshot_present` | Whether the original generation snapshot exists |
+| `blocks` | Original archived study blocks |
+| `total_scheduled_minutes` | Total duration of the archived blocks |
+| `evaluated_at` | Nullable original planning evaluation timestamp |
+| `priorities` | Original typed priority rankings and factor explanations |
+| `allocations` | Original typed task allocation evidence |
+| `explanation_available` | Whether historical explanation evidence is available |
+
+The existing `study_plan_to_response` adapter serializes the selected historical plan and its original persisted generation snapshot. Historical priorities are not recalculated using current scheduling inputs.
+
+Legacy revisions without generation snapshots retain their archived blocks, return unavailable explanation status and contain no fabricated priority or allocation evidence.
+
+Missing or inaccessible historical revisions return HTTP 404. Invalid or unsupported generation evidence encountered during serialization returns a generic HTTP 500 response rather than exposing internal snapshot details.
+
+The response does not expose the raw internal generation snapshot or internal recovery metadata. Retrieval does not modify saved plans, historical revisions or academic progress.
+
+`StudyPlanHistory.jsx` displays the original planning evidence through its module-local `HistoricalPlanningEvidence` function. Displayed task titles may reflect current academic records.
+
+Corrective implementation: `772b42ea990cf97880f3c0d6969bbcdf5b9c0394`.
+
+See [TIM-311 corrective validation](../testing/TIM-311-historical-explanation-retrieval.md).
+
 **Session reporting:** A confirmed report records outcome, completed minutes and reported-at time against historical revision/block evidence. Exact retries are idempotent; conflicting reports return 409. Missing/inaccessible evidence returns 404 and invalid values return 422. Retained sessions in accepted revisions resolve to their validated canonical historical report identity. Repeated block UUIDs are not globally equated.
+
+**TIM-312 - Temporal reporting eligibility:** New reports submitted through `PUT /api/v1/planning/revisions/{revision_id}/blocks/{block_id}/report` are accepted only after the original archived study session has ended.
+
+The timezone-normalized reporting timestamp must satisfy:
+
+    session_end <= reported_at <= current_server_time
+
+Temporal eligibility is enforced by `SqlAlchemyStudySessionReportRepository` before insertion, using the original historical block interval and trusted UTC server time.
+
+| Temporal validation failure | HTTP status | Response detail |
+| --- | --- | --- |
+| Historical session has not ended | 422 | Study session has not ended. |
+| Reporting timestamp precedes session end | 422 | Report timestamp must not precede the study session end. |
+| Reporting timestamp exceeds current server time | 422 | Report timestamp must not be in the future. |
+
+Rejected reports do not create or modify confirmed study-session progress. Existing exact retries retain their idempotent behaviour, and conflicting reports remain prohibited. Existing historical reports are not retrospectively modified.
+
+Corrective implementation: `c24a64d1ceeaba0ecab1ed2e98ab98c909c778c5`.
+
+See [TIM-312 corrective validation](../testing/TIM-312-temporal-report-validation.md).
 
 **Recovery request:** `RecoveryPreviewRequest` accepts required timezone-aware `evaluated_at`, strict positive integer `max_block_minutes` (default 60) and strict boolean `for_acceptance` (default false). Acceptance-capable requests use trusted server evaluation time and a scheduling floor six minutes later. Student identity and authoritative proposal identity remain server-controlled.
 
@@ -284,8 +356,46 @@ identity, priority scores and remaining effort are not accepted.
 | 503 | Missing or malformed signing configuration |
 
 Unexpected runtime or persistence failures must not be treated as
-successful acceptance. Framework-level validation error redaction
-and finer-grained internal error classification remain hardening items.
+successful acceptance.
+
+**TIM-313 - Recovery acceptance validation protection:**
+
+The recovery acceptance endpoint uses a dedicated `acceptance_router`
+configured with `RecoveryAcceptanceRoute`, a subclass of FastAPI
+`APIRoute` implemented in `recovery_preview.py`.
+
+RequestValidationError failures are converted into sanitized HTTP 422
+responses containing predefined validation messages.
+
+These protected validation responses include:
+
+    Cache-Control: no-store
+
+The validation response does not serialize submitted proposal tokens,
+raw request values, untrusted validation field names, raw validation
+locations or exception context.
+
+Malformed acceptance requests do not execute the acceptance operation
+or invoke the persistence coordinator. They do not apply recovery
+changes.
+
+This correction is restricted to the recovery acceptance route.
+It does not modify application-wide validation handlers, proposal
+signing, ownership checks, stale-proposal handling or successful
+acceptance semantics.
+
+A well-formed request with confirmation set to false remains subject
+to the existing explicit-confirmation rejection contract.
+
+Request-validation failures remain distinct from HTTP 409 responses
+for stale, expired, conflicting or otherwise ineligible proposals.
+
+Corrective implementation: `ee306dcd11582f20f4c37c44d18bc0427c4606bd`.
+
+See [TIM-313 corrective validation](../testing/TIM-313-recovery-validation-redaction.md).
+
+Broader internal error classification and any application-wide
+validation hardening remain separate concerns.
 
 The acceptance coordinator acquires the shared student transaction
 lock, checks ownership and receipts, verifies the proposal reference,
