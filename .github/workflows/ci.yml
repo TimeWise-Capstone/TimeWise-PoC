@@ -1,10 +1,14 @@
 # TimeWise CI (TIM-44)
-# Runs every backend and frontend test on PRs into develop/main and on
-# pushes to develop/main. New test files are picked up automatically:
+# Runs backend and frontend automated tests on PRs into develop/main
+# and on pushes to develop/main.
+# New test files are picked up automatically:
 #   backend:  backend/tests/**/test_*.py   (pytest)
 #   frontend: frontend/src/**/*.test.mjs  (node --test)
 #
-# Playwright e2e tests are not run in CI for now (slow, UI still changing).
+# PostgreSQL integration tests use an explicitly isolated test database.
+# Additional opt-in integration and model tests are validated separately.
+#
+# Playwright E2E tests are not run in CI for now.
 # Run them locally with: npm run test:e2e
 
 name: CI
@@ -28,25 +32,27 @@ jobs:
     name: Backend tests
     runs-on: ubuntu-latest
 
-    # Throwaway database that only exists for this CI run.
-    # The password is not a secret; it never leaves the runner.
+    # Disposable PostgreSQL database for this CI run.
+    # Configuration matches the isolated integration-test safety contract.
+    # The password is a temporary CI-only credential.
     services:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_USER: timewise_dev
-          POSTGRES_DB: timewise_dev
+          POSTGRES_USER: timewise_pg_test
+          POSTGRES_DB: timewise_pg_test
           POSTGRES_PASSWORD: timewise_ci
         ports:
-          - 5432:5432
+          - 55432:5432
         options: >-
-          --health-cmd "pg_isready -U timewise_dev -d timewise_dev"
+          --health-cmd "pg_isready -U timewise_pg_test -d timewise_pg_test"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
 
     env:
-      TIMEWISE_DATABASE_URL: postgresql+psycopg://timewise_dev:timewise_ci@127.0.0.1:5432/timewise_dev
+      TIMEWISE_DATABASE_URL: postgresql+psycopg://timewise_pg_test:timewise_ci@127.0.0.1:55432/timewise_pg_test
+      TIMEWISE_PG_TEST_DATABASE_URL: postgresql+psycopg://timewise_pg_test:timewise_ci@127.0.0.1:55432/timewise_pg_test
       TIMEWISE_PG_TESTS: "1"
 
     defaults:
