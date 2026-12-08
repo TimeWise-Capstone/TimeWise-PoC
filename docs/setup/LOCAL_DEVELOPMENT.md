@@ -623,11 +623,73 @@ Frontend production build:
 npm --prefix frontend run build
 ```
 
-Frontend Playwright tests are available through the frontend
-`test:e2e` script; browser installation and backend prerequisites
-depend on the selected test. As of the November 9 M8 checkpoint,
-22 mocked Chromium browser tests passed and 2 legacy `@live` tests
-were skipped; do not treat the skipped tests as passed.
+Frontend API-client unit tests (Node test runner, no browser or
+backend needed):
+
+```bash
+npm --prefix frontend test
+```
+
+### Playwright browser tests
+
+Install the browser once:
+
+```bash
+cd frontend
+npx playwright install chromium
+```
+
+Run the regular suite from `frontend/`:
+
+```bash
+npx playwright test
+```
+
+No backend or database is needed. Every spec except the live spec
+mocks `/api/v1/**` in the browser. Playwright starts two Vite dev
+servers itself (see `frontend/playwright.config.js`):
+
+| Server | Mode | Runs |
+| --- | --- | --- |
+| `127.0.0.1:5173` | local-demo (Auth0 login gate skipped) | every spec except `auth.spec.js` |
+| `127.0.0.1:5174` | Auth0 gate on, placeholder Auth0 values | `auth.spec.js` only, against mocked Auth0 endpoints |
+
+These modes override `backend/.env`, so the suite behaves the same
+on every machine. Production builds never use them.
+
+Before running, stop any `npm run dev` you already have on port 5173
+or 5174. Playwright reuses a running server, and a server in a
+different auth mode makes specs land on the login page.
+
+Useful variations:
+
+```bash
+npx playwright test e2e/fa3-dashboard.spec.js   # one file
+npx playwright test --repeat-each=3             # check for flaky tests
+```
+
+Failed tests keep a trace and screenshot under
+`frontend/test-results/`; open a trace with
+`npx playwright show-trace <path>/trace.zip`.
+
+The two `@live` tests in `planning-workflow.live.spec.js` are skipped
+unless you opt in. They call the demonstration planning endpoint on a
+real local backend running in local-demo mode:
+
+```bash
+TIMEWISE_LIVE_API=1 npx playwright test e2e/planning-workflow.live.spec.js
+```
+
+Skipped tests are not passes; report them separately.
+
+As of December 8, 2026 on `develop` (`1c34dbe`): backend 1382 passed
+and 53 skipped, frontend unit tests 40 passed, and Playwright
+102 passed with the 2 `@live` tests skipped (104 tests in 17 files).
+Re-run and record your own results rather than relying on these.
+
+The overall QA approach (test levels, regression procedure and
+usability testing) is described in
+[`docs/testing/QA_APPROACH.md`](../testing/QA_APPROACH.md).
 
 ## 12. Current implementation boundaries
 
