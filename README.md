@@ -97,23 +97,27 @@ configured". For example, `development` + `oidc` does not work.
 
 **Last reviewed:** December 7, 2026.
 
-**Shared source reference:** `develop` at
-`5964cf550beec659a7e9b617f048e2134f32e5e7`.
+**Validated FA2 corrective candidate:**
+`48292e189ba118fdf70208e98f90c7f0def007a1`.
 
-**FA2 corrective documentation baseline:**
-`fix/fa2-elaboration-validation` at
-`a162b3833b7b8fb0c3e65adbc31ee78a1df29a65`.
+**Verified corrective integration:** [PR #39](https://github.com/TimeWise-Capstone/TimeWise-PoC/pull/39),
+merged into `develop` at
+`e02c83b402db253990a02a1458d58da555f829bb`.
+
+**Subsequent shared integration:** [PR #40](https://github.com/TimeWise-Capstone/TimeWise-PoC/pull/40),
+merged at `f58583b67874c0265ecc42d2b190a123ecd35d5a`.
+It changed two browser-test/configuration files without
+changing the production application source in PR #39.
 
 TimeWise is an integrated local proof of concept being
 prepared for its Elaboration Release. It is not represented
 as a completed, independently accepted or publicly deployed
 production application.
 
-The shared source reference establishes implementation
-evidence. The FA2 corrective branch additionally contains
-three validated defect corrections and supporting
-documentation. These corrections remain subject to final
-integration verification and pull-request review.
+The FA2 corrective release contains three validated defect
+corrections and supporting documentation. All eight corrective
+commits were preserved in the approved PR #39 merge, whose
+Git tree exactly matches the validated candidate.
 
 ### Current implementation by functional area
 
@@ -145,8 +149,10 @@ The three corrections have passed their recorded targeted
 automated validation. TIM-311 and TIM-312 have also passed
 dedicated formal corrective retests.
 
-The consolidated corrective regression and final integration
-verification remain pending.
+Consolidated regression evidence and exact PR #39 merge
+verification are complete. The three corrective Jira defects
+are Done. Post-merge CI confirmation and PR #40 browser-test
+execution evidence remain separate verification items.
 
 Supporting references:
 
@@ -166,7 +172,7 @@ Supporting references:
 | FA3 | Dashboard and workload visualization extended with analytics and reminder functionality |
 | FA4 | Resource recommendation, feedback and personalized effort-estimation capabilities present in the reviewed source |
 | M9 | Explicit adaptive recovery acceptance and transactional persistence technically validated |
-| VR.10 corrective work | Three corrective implementations and associated design, API and wireframe reconciliation completed; final integration validation pending |
+| VR.10 corrective work | Three corrections, design/API/wireframe reconciliation and consolidated regression evidence completed; PR #39 merged with exact candidate-tree equivalence |
 | Production deployment and independent-user acceptance | Not established by this README |
 
 Earlier Architectural Release and M9 results remain historical
@@ -284,6 +290,7 @@ maintained in the team's shared Visual Paradigm model.
 - [ADR-001 — Layered Modular Monolith](docs/architecture/ADR-001-layered-modular-monolith.md)
 - [ADR-002 — Digital Paper UI](docs/architecture/ADR-002-digital-paper-ui.md)
 - [Model-to-Code Traceability](docs/architecture/model-traceability.md)
+- [Visual Paradigm / Jira Defence Traceability Register](docs/architecture/VPP_JIRA_DEFENCE_TRACEABILITY.md)
 - [Architectural Release Source Status — November 17](docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md)
 - [Architectural Release Test Plan](docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md)
 - [Priority Policy](docs/architecture/m3-priority-policy.md)
@@ -626,12 +633,16 @@ Push-Location backend
 Pop-Location
 ```
 
-PostgreSQL-specific integration tests use the additional
-`TIMEWISE_PG_TESTS=1` setting and require a configured
-local PostgreSQL test environment.
+PostgreSQL integration tests are opt-in and require explicitly
+isolated database configurations. Dedicated test profiles
+validate the database URL, database name, username, non-default
+host port and additional safety conditions.
 
-Do not run database integration tests against valuable data
-without reviewing their fixtures and cleanup.
+See the [PostgreSQL integration-test configuration](docs/testing/postgresql-integration-test-configuration.md)
+before enabling database-gated tests.
+
+Never point integration-test fixtures at a valuable development
+or production database.
 
 ### Frontend production build
 
@@ -653,8 +664,10 @@ The corrective suites overlap and were executed at different
 checkpoints. Their results must not be added together or
 presented as a fresh consolidated regression total.
 
-TIM-313's final real-PostgreSQL corrective integration
-verification remains outstanding.
+TIM-313 supplemental real-PostgreSQL HTTP validation passed
+all six recorded malformed-request scenarios, including safe
+HTTP 422 responses, no-store, no proposal-token reflection
+and unchanged database snapshots.
 
 The original formal validation records and failed-case
 evidence are retained. Corrective retests are separate
@@ -663,9 +676,39 @@ evidence, not retroactive changes to the original execution.
 See the individual corrective validation documents linked
 in Section 1.
 
-Consolidated integration verification against the final
-corrective baseline, formal Test Case status updates and
-release closure remain pending.
+### Consolidated corrective regression evidence
+
+| Test group | Distinct scenarios with passing evidence |
+| --- | ---: |
+| Backend, including separately executed opt-in profiles | 1435 |
+| Frontend unit tests | 40 |
+| Playwright browser tests | 103 |
+| Total | 1578 |
+
+The production frontend build passed. These results reconcile
+distinct passing scenarios across multiple recorded checkpoints;
+they do not represent one simultaneous test-suite execution.
+
+The original formal FA2 execution recorded 18 Pass and 2 Fail
+across 20 cases. Separate corrective retests subsequently passed
+TC-FA2-09 (6/6 procedures) and TC-FA2-10 (7/7 procedures).
+The latter used the real API and isolated PostgreSQL rather
+than repeating every original browser procedure.
+
+All 20 FA2 Jira Test Cases now have current Pass dispositions.
+Original failures and subsequent retest evidence are preserved.
+
+PR #39 was approved and merged with exact validated tree
+equivalence. Both pre-merge GitHub Actions jobs passed as
+reported by the tester. Post-merge CI confirmation remains
+outstanding in this evidence record.
+
+PR #40 subsequently changed Playwright configuration and added
+one authentication scenario. Its integrated browser results
+are not included in the 1578 passing scenarios above.
+
+Independent-user acceptance and production deployment have
+not been established.
 
 ### Historical development verification - November 25, 2026
 
@@ -782,6 +825,8 @@ capabilities from outstanding requirements and verification.
   bounded by the planned study-session duration. It must not be
   represented as an unrestricted measurement of actual elapsed
   study effort for personalized effort-estimation training.
+  TIM-314 records the agreed deferred correction targeted
+  for the second week of January 2027.
 - **FA3:** Analytics and reminder preferences are implemented
   in source. Study-time consumption is derived from estimated
   effort minus remaining effort. The activity heatmap uses
@@ -802,10 +847,12 @@ capabilities from outstanding requirements and verification.
   provisioning are implemented. Cloud deployment, production
   operational readiness and complete cross-FA live acceptance
   remain outside the verified scope.
-- **Validation:** The FA2 corrective implementations have
-  passed targeted regression and applicable formal corrective
-  retests. Final consolidated integration testing, formal
-  closure and independent-user acceptance remain outstanding.
+- **Validation:** FA2 corrective regression evidence and
+  PR #39 integration verification are complete. All 20 formal
+  FA2 cases have passing dispositions across original and
+  corrective executions. Independent-user acceptance,
+  post-merge CI confirmation, PR #40 browser validation and
+  final administrative closure remain outstanding.
 
 TimeWise remains an integrated local proof of concept.
 Source implementation, automated test results, formal
