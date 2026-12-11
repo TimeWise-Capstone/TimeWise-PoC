@@ -1,0 +1,58 @@
+# Settings record for the TimeWise API (FastAPI) on Render.
+# The live service, timewise-api (free plan, Ohio), was created directly on
+# Dec 11, 2026 with these settings: https://timewise-api-y3mq.onrender.com
+# Don't also create a service from this file as a Blueprint, or Render makes a
+# second one. If you change a setting in Render, update it here too.
+# Values marked "sync: false" are secrets typed into Render's Environment page
+# and never live in the repo.
+services:
+  - type: web
+    name: timewise-api
+    runtime: python
+    plan: free            # never change this without the team agreeing to pay
+    region: ohio          # closest Render region to Neon aws-us-east-2
+    branch: main
+    rootDir: backend      # the live service runs "cd backend && ..." instead
+    # Deploys every push to main. main only takes commits through the
+    # develop -> main PR, so CI has already passed on them.
+    autoDeployTrigger: commit
+    # The embedding model is downloaded at build time so a cold start
+    # doesn't have to fetch it.
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/all-MiniLM-L6-v2', cache_dir='.model_cache')"
+    # Free instances get no pre-deploy step, so migrations run at start.
+    # When the database is already at head this is a quick no-op.
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: TIMEWISE_ENVIRONMENT
+        value: production
+      - key: TIMEWISE_AUTH_MODE
+        value: oidc
+      - key: TIMEWISE_RESOURCE_RANKING
+        value: hybrid
+      - key: TIMEWISE_MODEL_CACHE_DIR
+        value: /opt/render/project/src/backend/.model_cache
+      # Lets new Auth0 users create their TimeWise account. Set to "disabled"
+      # to close sign-ups after the demo.
+      - key: TIMEWISE_SELF_REGISTRATION
+        value: enabled
+      # Neon direct (not pooled) connection string, with the scheme changed to
+      # postgresql+psycopg:// and ?sslmode=require kept.
+      - key: TIMEWISE_DATABASE_URL
+        sync: false
+      # Auth0 tenant (trailing slash required on the issuer)
+      - key: TIMEWISE_OIDC_ISSUER
+        value: https://dev-ho24tj7ekbbdousl.us.auth0.com/
+      - key: TIMEWISE_OIDC_AUDIENCE
+        value: https://api.timewise.app
+      - key: TIMEWISE_OIDC_JWKS_URI
+        value: https://dev-ho24tj7ekbbdousl.us.auth0.com/.well-known/jwks.json
+      # 64 lowercase hex characters. Without it, accepting a recovery plan
+      # answers 503. Make one with:
+      #   python -c "import secrets; print(secrets.token_hex(32))"
+      - key: TIMEWISE_RECOVERY_SIGNING_KEY_HEX
+        sync: false

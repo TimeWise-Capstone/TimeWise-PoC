@@ -1,0 +1,2 @@
+# Copy to terraform.tfvars (gitignored).
+api_origin_host = "timewise-api-y3mq.onrender.com"
