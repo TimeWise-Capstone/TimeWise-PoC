@@ -1,0 +1,7 @@
+# Copy to backend.hcl (gitignored).
+bucket       = "timewise-tfstate-837124479647"
+key          = "bootstrap/terraform.tfstate"
+region       = "us-east-2"
+encrypt      = true
+use_lockfile = true
+profile      = "timewise" # your local AWS CLI profile

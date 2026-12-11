@@ -1,0 +1,165 @@
+# Deploys TimeWise's frontend to AWS (S3 + CloudFront) with Terraform, then
+# checks the live site end to end. Everything it deploys lives in deployment/.
+# (GitHub only reads workflows from .github/workflows, so this file stays here.)
+#
+# Runs after the "CI" workflow passes on a push to main, which is what the
+# develop -> main auto-promotion produces. Render deploys the backend from the
+# same commit on its own (deployment/render.yaml, autoDeployTrigger: checksPass).
+#
+# Fails loudly: a missing setting, a Terraform error, a build error or a site
+# that doesn't answer all turn the run red, and GitHub emails whoever's push
+# started it. The run's summary says what went wrong.
+#
+# Repository variables (Settings > Secrets and variables > Actions > Variables).
+# None of them are secrets:
+#   AWS_DEPLOY_ROLE_ARN   arn:aws:iam::837124479647:role/timewise-github-deploy
+#   AWS_STATE_BUCKET      timewise-tfstate-837124479647
+#   RENDER_API_HOST       the Render service host, timewise-api-y3mq.onrender.com
+#   VITE_AUTH0_DOMAIN     the Auth0 tenant domain
+#   VITE_AUTH0_CLIENT_ID  the Auth0 SPA application's client ID
+#   VITE_AUTH0_AUDIENCE   the Auth0 API identifier
+
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # lets the job ask GitHub for an OIDC token to assume the AWS role
+
+env:
+  AWS_REGION: us-east-2
+  TF_IN_AUTOMATION: "true"
+  TF_DIR: deployment/terraform/live
+
+jobs:
+  deploy:
+    name: Deploy frontend and check the site
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Only a CI run that passed on a push to main (or a manual run on main).
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push'))
+
+    steps:
+      - name: Check the deploy settings
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          AWS_STATE_BUCKET: ${{ vars.AWS_STATE_BUCKET }}
+          RENDER_API_HOST: ${{ vars.RENDER_API_HOST }}
+          VITE_AUTH0_DOMAIN: ${{ vars.VITE_AUTH0_DOMAIN }}
+          VITE_AUTH0_CLIENT_ID: ${{ vars.VITE_AUTH0_CLIENT_ID }}
+          VITE_AUTH0_AUDIENCE: ${{ vars.VITE_AUTH0_AUDIENCE }}
+        run: |
+          missing=""
+          for name in AWS_DEPLOY_ROLE_ARN AWS_STATE_BUCKET RENDER_API_HOST \
+                      VITE_AUTH0_DOMAIN VITE_AUTH0_CLIENT_ID VITE_AUTH0_AUDIENCE; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error title=Deploy settings missing::Add these repository variables:$missing"
+            echo "### Deploy stopped: repository variables missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "Add under Settings > Secrets and variables > Actions > Variables:$missing" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Check out the commit CI tested
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: AWS credentials (OIDC, no stored keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.13"
+          terraform_wrapper: false
+
+      - name: Terraform apply (S3 bucket + CloudFront)
+        working-directory: ${{ env.TF_DIR }}
+        env:
+          TF_VAR_api_origin_host: ${{ vars.RENDER_API_HOST }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.AWS_STATE_BUCKET }}" \
+            -backend-config="key=live/terraform.tfstate" \
+            -backend-config="region=${AWS_REGION}" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          terraform apply -input=false -auto-approve
+          echo "BUCKET=$(terraform output -raw frontend_bucket)" >> "$GITHUB_ENV"
+          echo "DISTRIBUTION_ID=$(terraform output -raw distribution_id)" >> "$GITHUB_ENV"
+          echo "SITE_URL=$(terraform output -raw site_url)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_AUTH0_DOMAIN: ${{ vars.VITE_AUTH0_DOMAIN }}
+          VITE_AUTH0_CLIENT_ID: ${{ vars.VITE_AUTH0_CLIENT_ID }}
+          VITE_AUTH0_AUDIENCE: ${{ vars.VITE_AUTH0_AUDIENCE }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Upload to S3
+        working-directory: frontend/dist
+        run: |
+          # Hashed assets never change, so browsers may keep them a year.
+          aws s3 sync . "s3://${BUCKET}" --delete \
+            --exclude index.html \
+            --cache-control "public,max-age=31536000,immutable"
+          # index.html must always be fresh so new deploys show up.
+          aws s3 cp index.html "s3://${BUCKET}/index.html" \
+            --cache-control "no-cache"
+
+      - name: Invalidate CloudFront
+        run: |
+          # One "/*" path counts as one invalidation. The first 1,000 a month are free.
+          aws cloudfront create-invalidation --distribution-id "${DISTRIBUTION_ID}" --paths "/*" > /dev/null
+
+      - name: Check the live site
+        run: |
+          # The page itself.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-all-errors --retry-delay 10 "${SITE_URL}/")
+          if [ "$code" != "200" ]; then
+            echo "::error title=Site down::${SITE_URL}/ answered HTTP ${code}"
+            exit 1
+          fi
+          # The API through CloudFront. Render may still be deploying this same
+          # commit or waking from sleep, so allow up to about 10 minutes.
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /tmp/health -w '%{http_code}' --max-time 70 "${SITE_URL}/api/v1/health" || true)
+            if [ "$code" = "200" ]; then
+              echo "API healthy: $(cat /tmp/health)"
+              break
+            fi
+            echo "Try $i: /api/v1/health answered HTTP ${code}, waiting"
+            sleep 20
+          done
+          if [ "$code" != "200" ]; then
+            echo "::error title=API not answering::${SITE_URL}/api/v1/health last answered HTTP ${code}. Check the timewise-api service's events and logs in Render."
+            exit 1
+          fi
+          echo "### Deployed to ${SITE_URL}" >> "$GITHUB_STEP_SUMMARY"
