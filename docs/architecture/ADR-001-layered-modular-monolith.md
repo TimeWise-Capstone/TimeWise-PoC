@@ -1,5 +1,44 @@
 # ADR-001 — Layered modular monolith for TimeWise
 
+## Elaboration status clarification - December 7, 2026
+
+The four-layer modular monolith described by this ADR is now
+the implemented architectural approach in the reviewed source.
+
+The logical layers remain:
+
+- UI.
+- Application Logic, including the FastAPI HTTP boundary.
+- Domain.
+- Infrastructure.
+
+The four functional areas remain logical responsibilities,
+rather than independently deployed microservices.
+
+The source contains React/Vite interfaces, FastAPI controllers,
+application services, domain policies, SQLAlchemy repositories,
+PostgreSQL persistence and Alembic migrations.
+
+The implementation has subsequently incorporated academic
+document intake, persistent explainable planning, adaptive
+recovery, analytics, resource recommendations, effort
+estimation and configured Auth0 authentication.
+
+These extensions do not replace the selected architectural
+approach.
+
+The original proposal and subsequent decision history below
+are retained for provenance. Implementation correspondence
+does not by itself establish formal approval of every UML
+model or cross-FA contract.
+
+Consult [Model-to-Code Traceability](model-traceability.md)
+for current implementation correspondence.
+
+Public cloud deployment and production readiness remain
+separate verification matters.
+
+
 **Date:** 2026-10-31  
 **Status:** Proposed for team/Visual Paradigm review; **not yet approved**.  
 **Related work:** TIM-37; TIM-176–179.
@@ -19,7 +58,7 @@ One deployable FastAPI backend containing FA1–FA4 feature modules, one React/V
 | UI | Views, forms, display states, API invocation | `frontend/src/` | Direct SQL/database access, authoritative scheduling scores |
 | Application Logic | Thin FastAPI controllers, authentication/authorization, validation, orchestration, transaction boundaries | `backend/app/api/` and `backend/app/modules/*/service.py` | Hidden hard-coded academic decisions in routers |
 | Domain | Assessment rules, deterministic priority policy, scheduling/recovery constraints, ranking policy | `backend/app/domain/` and pure feature engines | Importing FastAPI, SQLAlchemy, network clients or AWS SDKs |
-| Infrastructure | SQLAlchemy repositories, DB sessions, migrations, resource catalogue adapters, future S3/Cognito adapters | `backend/app/infrastructure/` | Owning business priority rules |
+| Infrastructure | SQLAlchemy repositories, DB sessions, migrations, resource catalogue adapters, future S3 adapters and Auth0 tenant configuration | `backend/app/infrastructure/` | Owning business priority rules |
 
 **API boundary:** Routes and Pydantic request/response schemas belong to Application Logic. They are separated as code packages, **not a fifth top-level UML layer**. Storage adapters implement interfaces required by application/domain services; actual source dependencies can point inward even where runtime calls go outward.
 
@@ -32,7 +71,7 @@ One deployable FastAPI backend containing FA1–FA4 feature modules, one React/V
 - Only **student-confirmed** assessments are eligible for FA2; manual entry remains first-class and extraction is optional.
 - FA2 deterministic scores must be explainable and testable independently of HTTP/database dependencies.
 - Study blocks must respect availability, commitments and academic due dates; report capacity shortfalls instead of silently inventing time.
-- User scoping must derive from validated identity (never trust client-supplied user IDs). Dev-auth is never represented as Cognito authentication.
+- User scoping must derive from validated identity (never trust client-supplied user IDs). Dev-auth is never represented as Auth0 authentication.
 - FA4 lexical retrieval is a valid initial service but does **not** satisfy the longer-term ML/semantic requirement; future embedding evaluation remains planned.
 - The UI stays monochrome, paper-like and accessible; backend work should not cause visual redesign.
 
@@ -320,3 +359,31 @@ service. Do not depict database row locking as a separate network service.
 The updated illustrative overview is `docs/TimeWise Software System
 Architecture V2.png`; the earlier M8 version remains available as V1.
 Review the authoritative Visual Paradigm models separately.
+
+## Implementation evidence update - November 25, 2026
+
+M9.6.8 completed technical validation of core student-confirmed
+FA2 adaptive recovery at `f404e88`.
+
+The implementation preserves the existing layered modular monolith.
+Read-only recovery calculation remains distinct from transactional
+acceptance. Relevant FA1 and FA2 mutations cooperate through the
+shared student-row lock.
+
+Canonical evidence and proposal fingerprints support authenticated,
+expiring proposal references and server-side reconstruction.
+
+The acceptance coordinator reuses existing domain policies and
+repositories. Durable receipts and retained-session lineage are
+stored in existing revision snapshots rather than introducing a
+separate proposal subsystem or acceptance-specific migration.
+
+Real PostgreSQL verified locking, concurrent duplicate acceptance,
+rollback, partial recovery and repeated progress reconciliation.
+The actual React-FastAPI-PostgreSQL recovery journey passed.
+Final regression recorded 1198 fresh passing cases.
+
+This implementation evidence does not change the ADR's Proposed
+approval status or establish formal Visual Paradigm acceptance.
+
+See [FA2 completion record](FA2_M9_COMPLETION_2026-11-25.md).

@@ -16,6 +16,7 @@ from app.infrastructure.repositories.external_identity_repository import (
 from app.security.oidc_tokens import (
     AuthenticationConfigurationError,
     InvalidAccessToken,
+    VerifiedAccessToken,
 )
 from fastapi.security import (
     HTTPAuthorizationCredentials,
@@ -41,8 +42,19 @@ def _authentication_unavailable() -> NoReturn:
     )
 
 
-def _get_registered_oidc_student_id(request: Request, token: str) -> UUID:
-    """Verify access token before resolving a trusted, existing student link."""
+def current_auth_mode() -> str | None:
+    """Return "oidc", "local-demo", or None when no supported mode is configured."""
+    environment = os.environ.get("TIMEWISE_ENVIRONMENT")
+    mode = os.environ.get("TIMEWISE_AUTH_MODE")
+    if environment in {"production", "staging"} and mode == "oidc":
+        return "oidc"
+    if environment == "development" and mode == "local-demo":
+        return "local-demo"
+    return None
+
+
+def verify_oidc_identity(request: Request, token: str) -> VerifiedAccessToken:
+    """Verify a bearer access token; raise 401/503 instead of returning bad identities."""
     try:
         verifier_manager = request.app.state.oidc_verifier_manager
         verifier = verifier_manager.get_verifier()
@@ -50,9 +62,14 @@ def _get_registered_oidc_student_id(request: Request, token: str) -> UUID:
         _authentication_unavailable()
 
     try:
-        verified_identity = verifier.verify(token)
+        return verifier.verify(token)
     except InvalidAccessToken:
         _unauthorized()
+
+
+def _get_registered_oidc_student_id(request: Request, token: str) -> UUID:
+    """Verify access token before resolving a trusted, existing student link."""
+    verified_identity = verify_oidc_identity(request, token)
 
     try:
         engine = request.app.state.database_engine_manager.get_engine()
@@ -85,13 +102,12 @@ def get_current_student_id(
     if credentials is None:
         _unauthorized()
 
-    environment = os.environ.get("TIMEWISE_ENVIRONMENT")
-    mode = os.environ.get("TIMEWISE_AUTH_MODE")
+    mode = current_auth_mode()
 
-    if environment in {"production", "staging"} and mode == "oidc":
+    if mode == "oidc":
         return _get_registered_oidc_student_id(request, credentials.credentials)
 
-    if environment != "development" or mode != "local-demo":
+    if mode != "local-demo":
         _authentication_unavailable()
 
     expected_token = os.environ.get("TIMEWISE_DEMO_TOKEN")

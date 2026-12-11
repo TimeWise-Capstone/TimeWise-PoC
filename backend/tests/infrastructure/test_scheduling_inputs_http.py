@@ -5,8 +5,13 @@ import os
 from uuid import uuid4
 
 import pytest
+
+from tests.infrastructure._postgres_test_safety import (
+    isolated_url_matches,
+    require_isolated_database,
+)
 from fastapi.testclient import TestClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.main import app
@@ -18,6 +23,13 @@ from app.infrastructure.models.course import CourseRecord
 from app.infrastructure.models.student import StudentRecord
 from app.infrastructure.models.study_block import StudyBlockRecord
 from app.infrastructure.models.study_plan import StudyPlanRecord
+from app.infrastructure.models.study_plan_revision import (
+    StudyPlanRevisionBlockRecord,
+    StudyPlanRevisionRecord,
+)
+from app.infrastructure.models.study_session_report import (
+    StudySessionReportRecord,
+)
 
 
 @pytest.mark.skipif(
@@ -30,12 +42,12 @@ def test_persistent_student_scheduling_workflow(monkeypatch):
     if (
         engine.url.drivername != "postgresql+psycopg"
         or engine.url.host != "127.0.0.1"
-        or engine.url.port != 5432
-        or engine.url.database != "timewise_dev"
-        or engine.url.username != "timewise_dev"
+        or not isolated_url_matches(engine.url, "general")
     ):
         engine.dispose()
-        pytest.fail("Expected local TimeWise development database.")
+        pytest.fail("Expected an explicit isolated PostgreSQL test database.")
+
+    require_isolated_database(engine, "general")
 
     student_a = uuid4()
     student_b = uuid4()
@@ -246,6 +258,25 @@ def test_persistent_student_scheduling_workflow(monkeypatch):
             if seeded:
                 # Delete only records belonging to this test.
                 with engine.begin() as connection:
+                    # Plan saves also write revision history (FA2 M9); remove it first.
+                    revisions = select(StudyPlanRevisionRecord.id).where(
+                        StudyPlanRevisionRecord.plan_id == plan_id
+                    )
+                    connection.execute(
+                        delete(StudySessionReportRecord).where(
+                            StudySessionReportRecord.revision_id.in_(revisions)
+                        )
+                    )
+                    connection.execute(
+                        delete(StudyPlanRevisionBlockRecord).where(
+                            StudyPlanRevisionBlockRecord.revision_id.in_(revisions)
+                        )
+                    )
+                    connection.execute(
+                        delete(StudyPlanRevisionRecord).where(
+                            StudyPlanRevisionRecord.plan_id == plan_id
+                        )
+                    )
                     connection.execute(
                         delete(StudyBlockRecord).where(
                             StudyBlockRecord.plan_id == plan_id

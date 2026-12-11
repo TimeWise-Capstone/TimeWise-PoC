@@ -10,13 +10,25 @@
  * (listCourses, listAcademicTasks); they are not duplicated here.
  */
 
+import { getAccessToken } from "./authClient.js";
+
 const API_ROOT = "/api/v1/resources";
+
+function withAuth(options) {
+  const token = getAccessToken();
+  if (!token) return options;
+  const headers = new Headers(options.headers || {});
+  if (!headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return { ...options, headers };
+}
 
 async function requestJson(path, options = {}) {
   let response;
 
   try {
-    response = await fetch(`${API_ROOT}${path}`, options);
+    response = await fetch(`${API_ROOT}${path}`, withAuth(options));
   } catch {
     throw new Error(
       "Cannot reach the TimeWise API. Check that FastAPI is running.",

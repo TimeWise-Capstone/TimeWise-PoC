@@ -4,6 +4,12 @@ import os
 from uuid import uuid4
 
 import pytest
+
+from tests.infrastructure._postgres_test_safety import (
+    expected_migration_head,
+    isolated_url_matches,
+    require_isolated_database,
+)
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -27,16 +33,18 @@ def test_external_identity_migration_and_constraints_on_isolated_postgres():
         if not (
             engine.url.drivername == "postgresql+psycopg"
             and engine.url.host == "127.0.0.1"
-            and engine.url.port == 5432
-            and engine.url.username == "timewise_dev"
+            and isolated_url_matches(engine.url, "legacy")
+            and engine.url.username == "timewise_s23_test"
             and engine.url.database == "timewise_s23_test"
         ):
             pytest.fail("S24 integration test must target timewise_s23_test only.")
 
+        require_isolated_database(engine, "legacy")
+
         with engine.connect() as connection:
             # Confirm target and migration before any writes.
             assert connection.exec_driver_sql("SELECT current_database()").scalar_one() == "timewise_s23_test"
-            assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "61bb8a94db37"
+            assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == expected_migration_head()
             assert "external_identities" in inspect(connection).get_table_names()
 
             transaction = connection.begin() if not connection.in_transaction() else None

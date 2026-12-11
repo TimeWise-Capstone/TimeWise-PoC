@@ -1,4 +1,25 @@
 import { test, expect } from "@playwright/test";
+// These functional tests use mocked API responses.
+// Establish a synthetic session before entering protected routes.
+// Auth0 login behaviour is tested separately in auth.spec.js.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window.location.origin !== "http://127.0.0.1:5173") {
+      return;
+    }
+
+    sessionStorage.setItem(
+      "timewise.auth.access_token",
+      "test-access-token"
+    );
+
+    sessionStorage.setItem(
+      "timewise.auth.expires_at",
+      "4102444800000"
+    );
+  });
+});
+
 
 const COURSE_ID = "11111111-1111-4111-8111-111111111111";
 const TASK_ID = "22222222-2222-4222-8222-222222222222";
@@ -96,6 +117,11 @@ async function mockPersistentApi(page, { initialSavedPlan = false, recoveryFailu
     }
     if (method === "GET" && pathname === "/api/v1/scheduling-inputs/commitments") {
       return json(200, []);
+    }
+    // FA3 reminder banner (every page) reads preferences; keep it quiet here.
+    if (method === "GET" && pathname === "/api/v1/analytics/reminder-preferences") {
+      return json(200, { lead_time_minutes: 15, in_app_enabled: false,
+        email_summary_enabled: false, push_enabled: false });
     }
     if (method === "GET" && pathname === "/api/v1/planning/plans/latest") {
       if (recoveryFailure) return json(503, { detail: "Recovery unavailable" });

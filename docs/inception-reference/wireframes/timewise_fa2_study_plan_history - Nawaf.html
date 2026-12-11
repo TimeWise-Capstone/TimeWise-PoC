@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TimeWise — Study Plan History</title>
+<!-- FA2 / UC47 / TIM-311. Elaboration wireframe, static illustrative data.
+     Replaces the embedded image in Study Plan History, preserving diagram identity.
+     No backend requests, dependencies, credentials, or persisted state. -->
+<style>
+:root{--ink:#171717;--muted:#555;--line:#c5c5c5;--strong:#999;--panel:#fff;--soft:#f5f5f5;--active:#dedede}
+*{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font:14px/1.4 Arial,Helvetica,sans-serif}
+.app{max-width:1232px;margin:2px auto 24px;border:1px solid #777;display:grid;grid-template-columns:176px minmax(0,1fr);grid-template-rows:55px 1fr;min-height:760px}
+.topbar{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:0 22px;border-bottom:1px solid #aaa}
+.brand{display:flex;align-items:center;gap:8px;font-size:20px;font-weight:700}.clock{width:20px;height:20px;border:2px solid #222;border-radius:50%;position:relative;display:inline-block}.clock:before{content:"";position:absolute;height:8px;width:1.5px;left:8px;top:1px;background:#222}.clock:after{content:"";position:absolute;width:7px;height:1.5px;left:8px;top:9px;background:#222}
+button,.button{font:13px Arial,Helvetica,sans-serif;color:#111;background:white;border:1px solid #aaa;border-radius:3px;padding:8px 11px;white-space:nowrap}.primary{background:var(--active);border-color:#888;font-weight:bold}.sidebar{background:#f7f7f7;border-right:1px solid var(--line);padding:20px 13px}.nav-title{font-size:11px;letter-spacing:1.1px;color:#555;margin:0 8px 12px}.nav-item{padding:10px 9px;margin-bottom:3px;border:1px solid transparent;border-radius:4px}.nav-item.active{background:var(--active);border-color:var(--line);font-weight:700}
+main{padding:23px 28px 24px;min-width:0}.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}h1{font-size:26px;line-height:1.2;margin:0 0 6px}h2{font-size:17px;margin:0 0 6px;line-height:1.25}h3{font-size:14px;margin:0 0 5px}p{margin:0}.sub{font-size:13px;color:#444}.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:22px 0 13px}.stat{border:1px solid #b5b5b5;border-radius:4px;padding:12px 11px}.stat-label{font-size:12px;color:#555;display:block}.stat-value{display:block;font-weight:700;font-size:20px;margin-top:4px}.columns{display:grid;grid-template-columns:1.12fr 1fr;gap:13px;align-items:stretch}.panel{border:1px solid var(--strong);border-radius:4px;padding:13px 14px;background:#fff;min-width:0}.item{border:1px solid var(--line);border-radius:4px;padding:10px 11px;background:var(--soft);margin:9px 0 0}.item strong{font-size:14px}.item .sub{margin-top:3px}.item-head{display:flex;align-items:center;justify-content:space-between;gap:7px}.selected{font-size:11px;border:1px solid var(--line);background:#e7e7e7;border-radius:3px;padding:2px 6px}.actions{text-align:right;margin:8px 0 0}.note{border:1px dashed #aaa;border-radius:3px;padding:11px 12px;background:#f7f7f7;font-size:13px;margin-top:10px}.note strong{display:block;margin-bottom:4px}.evidence{margin-top:13px}.evidence-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.evidence-tag{font-size:11px;border:1px solid var(--line);border-radius:3px;background:var(--soft);padding:3px 7px;white-space:nowrap}.metrics{display:grid;grid-template-columns:1.7fr 1fr 1fr;gap:8px;margin:12px 0}.metric{background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:9px 10px}.metric b{display:block;font-size:16px;margin-top:3px}.metric:first-child b{font-size:14px}.evidence-grid{display:grid;grid-template-columns:1.22fr 1fr;gap:12px}.detail{min-width:0;border:1px solid var(--line);border-radius:4px;padding:11px}.rank-head{display:flex;justify-content:space-between;align-items:start;gap:10px}.score{font-size:17px;font-weight:bold;white-space:nowrap}.capacity{font-size:12px;color:#444;margin:5px 0 8px}.factors{border-collapse:collapse;width:100%;font-size:12px}.factors td{padding:5px 0;border-top:1px solid #ddd;vertical-align:top}.factors td:first-child{font-weight:bold;width:28%;padding-right:8px}.factors td:last-child{text-align:right;font-weight:bold;padding-left:8px;white-space:nowrap}.allocation{width:100%;border-collapse:collapse;font-size:12px;margin-top:9px}.allocation th,.allocation td{border-bottom:1px solid #ddd;text-align:left;padding:9px 4px;vertical-align:top}.allocation th:not(:first-child),.allocation td:not(:first-child){text-align:right;white-space:nowrap}.allocation th{background:#f5f5f5}.legacy{font-size:12px;background:#f7f7f7;border:1px dashed #aaa;padding:9px;margin-top:12px;border-radius:3px}.legacy b{display:block;margin-bottom:3px}.evidence-footer{font-size:12px;color:#555;margin-top:11px}.bottom{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}.footer{border-top:1px solid #ddd;padding-top:12px;margin-top:14px;color:#444;font-size:12px;display:flex;justify-content:space-between;gap:12px}.mock{color:#666;text-align:right}
+@media(max-width:800px){.app{margin:0;grid-template-columns:135px minmax(0,1fr)}main{padding:16px}.summary{grid-template-columns:repeat(2,1fr)}.columns,.evidence-grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.metric:first-child{grid-column:1/-1}.page-head,.evidence-head,.bottom,.footer{flex-wrap:wrap}.mock{text-align:left}}
+@media(max-width:520px){.app{display:block}.sidebar{border:0;border-bottom:1px solid #ccc;display:flex;flex-wrap:wrap;gap:2px;padding:6px}.nav-title{display:none}.nav-item{font-size:12px;padding:5px}.topbar{height:55px;padding:0 12px}.summary{margin-top:12px}h1{font-size:23px}}
+@media print{.app{margin:0;max-width:none}body{background:#fff}.panel{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="topbar"><div class="brand"><span class="clock" aria-hidden="true"></span>TimeWise</div><button type="button">Post-Secondary Student ▾</button></header>
+<aside class="sidebar" aria-label="Navigation"><div class="nav-title">NAVIGATION</div><div class="nav-item">Dashboard</div><div class="nav-item">Courses</div><div class="nav-item active" aria-current="page">Study Plan</div><div class="nav-item">Analytics</div><div class="nav-item">Resources</div></aside>
+<main>
+<div class="page-head"><div><h1>Study Plan History</h1><p class="sub">Inspect saved revisions, review their study blocks and report confirmed session outcomes.</p></div><button type="button">Back to Study Plan</button></div>
+<section class="summary" aria-label="Plan summary">
+<div class="stat"><span class="stat-label">Current revision</span><span class="stat-value">2</span></div>
+<div class="stat"><span class="stat-label">Saved revisions</span><span class="stat-value">2</span></div>
+<div class="stat"><span class="stat-label">Current plan</span><span class="stat-value">180 min</span></div>
+<div class="stat"><span class="stat-label">Selected revision</span><span class="stat-value">2</span></div>
+</section>
+<div class="columns">
+<section class="panel"><h2>Saved Revisions</h2>
+<div class="item"><div class="item-head"><strong>Revision 2 · Current</strong><span class="selected">Selected</span></div><p class="sub">Saved Oct 12 · 3 study blocks</p></div><div class="actions"><button type="button">View Revision</button></div>
+<div class="item"><strong>Revision 1 · Historical</strong><p class="sub">Saved Oct 11 · Previous schedule</p></div><div class="actions"><button type="button">View Revision</button></div>
+<div class="note"><strong>Historical plans</strong>Only the current eligible revision can be used for recovery. Earlier revisions remain available for inspection.</div>
+</section>
+<section class="panel"><h2>Revision 2 — Study Sessions</h2><p class="sub">Current saved revision · 180 min</p>
+<div class="item"><strong>Mon Oct 12 · 6:00–7:30 PM</strong><p class="sub">Database Assignment · 90 min · Past / unreported</p></div><div class="actions"><button type="button">Report Progress</button></div>
+<div class="item"><strong>Tue Oct 13 · 5:00–6:00 PM</strong><p class="sub">Database Assignment · 60 min · Future</p></div>
+<div class="item"><strong>Wed Oct 14 · 5:00–5:30 PM</strong><p class="sub">Database Assignment · 30 min · Future</p></div>
+</section>
+</div>
+<section class="panel evidence" aria-labelledby="evidence-title">
+<div class="evidence-head"><div><h2 id="evidence-title">Historical Planning Evidence</h2><p class="sub">Original saved planning evidence for Revision 2. Priority scores are not recalculated.</p></div><span class="evidence-tag">Read-only</span></div>
+<div class="metrics"><div class="metric"><span class="stat-label">Original planning evaluation</span><b>Oct 12, 2026 · 9:00 AM EDT</b></div><div class="metric"><span class="stat-label">Scheduled effort</span><b>180 min</b></div><div class="metric"><span class="stat-label">Unallocated effort</span><b>0 min</b></div></div>
+<div class="evidence-grid">
+<section class="detail"><h3>Original Priority Rankings</h3><div class="rank-head"><strong>Rank 1 · Database Assignment</strong><span class="score">44.50 pts</span></div><p class="capacity">Available before deadline: 360 min · Capacity shortfall: 0 min</p>
+<table class="factors" aria-label="Original priority factor contributions"><tbody>
+<tr><td>Deadline</td><td>Deadline is within 3 days.</td><td>28.00</td></tr>
+<tr><td>Weight</td><td>Assessment weight is 30%.</td><td>6.00</td></tr>
+<tr><td>Remaining effort</td><td>180 minutes of study effort remain.</td><td>4.50</td></tr>
+<tr><td>Difficulty</td><td>Student-reported difficulty is 3/5.</td><td>6.00</td></tr>
+<tr><td>Capacity</td><td>Available study capacity provides sufficient buffer.</td><td>0.00</td></tr>
+</tbody></table></section>
+<section class="detail"><h3>Original Task Allocations</h3><table class="allocation"><thead><tr><th>Academic task</th><th>Scheduled</th><th>Unallocated</th></tr></thead><tbody><tr><td>Database Assignment</td><td>180 min</td><td>0 min</td></tr></tbody></table><div class="legacy"><b>Alternative state — legacy revision</b>If original generation evidence is unavailable, display “Historical explanations are unavailable for this revision.” Archived study sessions remain accessible.</div></section>
+</div><p class="evidence-footer">Task titles may reflect current academic records. The evidence represents the selected saved revision, not a new scheduling decision.</p>
+</section>
+<div class="bottom"><p class="sub">Report progress for an ended study session or preview recovery from the current eligible revision.</p><div><button type="button" class="primary">Preview Recovery</button></div></div>
+<footer class="footer"><span>Unreported sessions are not automatically classified as missed.</span><span class="mock">Wireframe · Illustrative data, not live validation evidence</span></footer>
+</main></div>
+</body></html>

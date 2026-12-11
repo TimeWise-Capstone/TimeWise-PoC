@@ -1,4 +1,25 @@
 import { test, expect } from "@playwright/test";
+// These functional tests use mocked API responses.
+// Establish a synthetic session before entering protected routes.
+// Auth0 login behaviour is tested separately in auth.spec.js.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window.location.origin !== "http://127.0.0.1:5173") {
+      return;
+    }
+
+    sessionStorage.setItem(
+      "timewise.auth.access_token",
+      "test-access-token"
+    );
+
+    sessionStorage.setItem(
+      "timewise.auth.expires_at",
+      "4102444800000"
+    );
+  });
+});
+
 
 // FA3 overview on / (MainDashboard). Mocked API, pinned clock and timezone:
 
@@ -72,6 +93,11 @@ async function openHome(page, overrides = {}) {
     "/api/v1/courses": ok(courses),
     "/api/v1/scheduling-inputs/tasks": ok(tasks),
     "/api/v1/planning/plans/latest": ok(plan),
+    // In-app reminders off so the banner does not change the overview.
+    "/api/v1/analytics/reminder-preferences": ok({
+      lead_time_minutes: 15, in_app_enabled: false,
+      email_summary_enabled: false, push_enabled: false,
+    }),
     ...overrides,
   };
   const requests = [];
@@ -103,6 +129,7 @@ test("FA3 home: overview shows saved data, not mock coursework", async ({ page }
 
   await expect(page.getByRole("heading", { name: "Good morning" })).toBeVisible();
   expect([...new Set(requests)].sort()).toEqual([
+    "GET /api/v1/analytics/reminder-preferences",
     "GET /api/v1/courses",
     "GET /api/v1/planning/plans/latest",
     "GET /api/v1/scheduling-inputs/tasks",

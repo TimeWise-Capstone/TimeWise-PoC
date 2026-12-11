@@ -1,6 +1,6 @@
 # TimeWise — Local Development Guide
 
-Sheridan College | INFO 49635 | Architectural Release
+Sheridan College | INFO 49635 | Elaboration Release Candidate
 
 ## 1. Purpose
 
@@ -14,14 +14,20 @@ The supported local development architecture is:
 - PostgreSQL 18 — database, Docker, port 5432
 - Alembic — database schema migrations
 - Local-demo bearer authentication — development only
-- S24 backend OIDC/JWT verifier and identity-mapping code (not a configured
-  frontend login or public deployment)
+- Provider-neutral OIDC/JWT verification and external identity mapping
+- Auth0 browser authentication and explicit account registration,
+  when the required configuration is available
 
 React and FastAPI run on the host computer. PostgreSQL runs in
 Docker.
 
-This is a local development configuration, not a production
-deployment or production authentication system.
+This guide describes local development of the integrated
+TimeWise proof of concept.
+
+The application supports configured Auth0 authentication as
+well as development-only demo authentication. Running Auth0
+locally does not establish public deployment or production
+operational readiness.
 
 ## 2. Prerequisites
 
@@ -86,35 +92,78 @@ otherwise.
 
 ## 4. Configure the local environment
 
-Copy the shared environment template.
+TimeWise uses up to three local files. The servers read them
+automatically, so nothing has to be loaded into the terminal.
+
+| File | Holds | Read by |
+| --- | --- | --- |
+| `.env` (repository root) | `TIMEWISE_POSTGRES_PASSWORD` | Docker Compose |
+| `backend/.env` | Mode switch, database URL, demo token and student, Auth0 (OIDC) settings | FastAPI, Alembic and the Vite dev server |
+| `frontend/.env` | `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`, `VITE_AUTH0_AUDIENCE` | Vite. Only needed for Auth0 login mode |
+
+Copy the templates.
 
 Windows:
 
 ```powershell
 Copy-Item .env.example .env
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env
 ```
 
 macOS / Linux:
 
 ```bash
 cp .env.example .env
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
 ```
 
-Open `.env` in a text editor and configure:
+If you already have a filled-in root `.env` from before, copy it
+to `backend/.env` instead. The extra variables do no harm.
 
-- TIMEWISE_POSTGRES_PASSWORD
+In the root `.env`, set `TIMEWISE_POSTGRES_PASSWORD`.
+
+In `backend/.env`, set:
+
 - TIMEWISE_DATABASE_URL
-- TIMEWISE_ENVIRONMENT
-- TIMEWISE_AUTH_MODE
 - TIMEWISE_DEMO_STUDENT_ID
 - TIMEWISE_DEMO_TOKEN
 
-The development authentication values must be:
+Keep the mode switch on demo mode for normal development:
 
 ```dotenv
 TIMEWISE_ENVIRONMENT=development
 TIMEWISE_AUTH_MODE=local-demo
 ```
+
+See the README's "Running locally: demo or Auth0 login" section
+for the Auth0 login mode.
+
+The supported mode combinations are:
+
+| Environment | Authentication mode | Purpose |
+| --- | --- | --- |
+| development | local-demo | Local development with a configured demo student |
+| staging | oidc | Configured Auth0 login and integrated verification |
+| production | oidc | Production authentication configuration, subject to deployment readiness |
+
+Unsupported combinations fail closed.
+
+OIDC mode requires valid backend issuer, audience and JWKS
+configuration, matching frontend Auth0 configuration, and
+an available identity store.
+
+Explicit self-registration is available when
+TIMEWISE_SELF_REGISTRATION=enabled. Otherwise, students
+require an authorized identity link.
+
+Logging in to Auth0 does not by itself bypass TimeWise's
+internal student registration and ownership requirements.
+
+Restart both application servers when switching modes.
+Do not weaken authentication or ownership validation to
+work around configuration errors.
 
 Use a unique random password, UUID, and token for your local
 workspace.
@@ -167,38 +216,63 @@ selects a different development student identity.
 Do not commit `.env`, reveal tokens in screenshots, or put the
 bearer token in any `VITE_` environment variable.
 
-### Load environment variables into your terminal
+### How the servers read these files
 
-FastAPI and the current Vite configuration use process environment
-variables. Creating `.env` alone is not enough.
+- FastAPI: started with `--env-file .env` from the `backend`
+  folder (Section 8).
+- Alembic: reads `TIMEWISE_DATABASE_URL` from `backend/.env`.
+- Vite dev server: reads the mode switch and demo token from
+  `backend/.env`, and the `VITE_AUTH0_*` values from
+  `frontend/.env`.
 
-Windows PowerShell, from the repository root:
+A variable set in the terminal still wins over the file. Older
+instructions that loaded `.env` into the terminal keep working,
+but they are no longer needed.
 
-```powershell
-Get-Content .env | ForEach-Object {
-    if ($_ -match '^\s*([A-Z][A-Z0-9_]*)=(.*)$') {
-        [Environment]::SetEnvironmentVariable(
-            $Matches[1],
-            $Matches[2],
-            "Process"
-        )
-    }
-}
-```
-
-macOS / Linux, from the repository root:
-
-```bash
-set -a
-source .env
-set +a
-```
-
-Use unquoted simple values in the `.env` file. Keep it local
+Use unquoted simple values in these files. Keep them local
 and private.
 
-Repeat this environment-loading step in each new terminal used
-to run a TimeWise service.
+### Configure FA2 recovery acceptance
+
+Explicit recovery acceptance requires the backend process
+environment variable `TIMEWISE_RECOVERY_SIGNING_KEY_HEX`.
+
+Use exactly 64 lowercase hexadecimal characters representing
+32 bytes of cryptographically random secret key material.
+
+From the repository root, Windows PowerShell:
+
+    $env:TIMEWISE_RECOVERY_SIGNING_KEY_HEX = (
+        & .\backend\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
+    ).Trim()
+
+For macOS/Linux:
+
+    export TIMEWISE_RECOVERY_SIGNING_KEY_HEX="$(backend/.venv/bin/python -c 'import secrets; print(secrets.token_hex(32))')"
+
+Run this in the backend terminal before starting FastAPI.
+Alternatively, generate a key once and save it as
+`TIMEWISE_RECOVERY_SIGNING_KEY_HEX` in `backend/.env`, which keeps
+it stable across restarts.
+
+These commands generate a local-development signing key without
+printing it. Keep the key stable while reviewing and accepting
+proposals. A changed key invalidates outstanding unaccepted
+signed references.
+
+Never commit signing keys or expose them through React source,
+VITE_ variables, screenshots or logs.
+
+A missing signing key permits unsigned recovery previews,
+but acceptance is unavailable. A malformed key is rejected.
+
+The acceptance-capable proposal has a five-minute validity
+window and a further one-minute scheduling margin.
+Generate a fresh preview when the proposal expires or
+relevant evidence changes.
+
+Production key storage and rotation require separate
+deployment review.
 
 ## 5. Start PostgreSQL with Docker
 
@@ -286,8 +360,8 @@ troubleshooting shortcut.
 
 ## 6. Apply database migrations
 
-Ensure PostgreSQL is running and TIMEWISE_DATABASE_URL is loaded
-into the current terminal.
+Ensure PostgreSQL is running and `TIMEWISE_DATABASE_URL` is set in
+`backend/.env`. Alembic reads it from there.
 
 Windows PowerShell:
 
@@ -309,11 +383,18 @@ cd backend
 cd ..
 ```
 
-The current tracked migration head is **`a4f7c2e91b3d`**; it includes
-the lookup-only `external_identities` mapping table and seeded FA4 resources. A fresh installation
-using `alembic upgrade head` will apply it. On any existing database,
-back up and review the migration before upgrading; S24 integration testing
-**did not** migrate the protected existing `timewise_dev` database.
+The November 25 M9.6.8 isolated PostgreSQL validation used
+Alembic revision **`d9e63f2a718b`**, including historical planning
+and session-report persistence. Acceptance reuses existing
+revision snapshots; no acceptance-specific migration was added.
+
+Earlier November 17 development verification used
+`a4f7c2e91b3d`. The protected development database was not
+migrated during M9.6.8.
+
+Check the selected branch's tracked migration heads and current
+database revision before applying any migration. Back up and
+review existing databases before upgrading.
 
 Alembic applies the tracked database migrations.
 
@@ -328,6 +409,21 @@ The authenticated course and persistent planning endpoints require
 the configured student UUID to exist in the students table.
 
 Run this step after migrations have completed.
+
+The commands below use the student UUID from your terminal. Read
+it from `backend/.env` first, from the repository root.
+
+Windows PowerShell:
+
+```powershell
+$env:TIMEWISE_DEMO_STUDENT_ID = (Select-String -Path backend\.env -Pattern '^TIMEWISE_DEMO_STUDENT_ID=(.+)$').Matches[0].Groups[1].Value.Trim()
+```
+
+macOS / Linux:
+
+```bash
+export TIMEWISE_DEMO_STUDENT_ID="$(sed -n 's/^TIMEWISE_DEMO_STUDENT_ID=//p' backend/.env)"
+```
 
 ### Fresh Compose-managed database
 
@@ -372,8 +468,8 @@ credentials for this local-demo procedure.
 
 ## 8. Run the FastAPI backend
 
-Open a terminal at the repository root and load `.env` using
-Section 4.
+Open a terminal at the repository root. `--env-file .env` reads
+`backend/.env`, so no variables need to be loaded first.
 
 Windows PowerShell:
 
@@ -383,7 +479,8 @@ Push-Location backend
 .\.venv\Scripts\python.exe -m uvicorn `
     app.main:app `
     --host 127.0.0.1 `
-    --port 8000
+    --port 8000 `
+    --env-file .env
 ```
 
 macOS / Linux:
@@ -393,8 +490,12 @@ cd backend
 
 .venv/bin/python -m uvicorn app.main:app \
     --host 127.0.0.1 \
-    --port 8000
+    --port 8000 \
+    --env-file .env
 ```
+
+Add `--reload` to restart automatically when code changes.
+Restart the server after editing `backend/.env`.
 
 Keep this terminal running.
 
@@ -410,8 +511,9 @@ Authenticated endpoints require the development bearer token.
 
 ## 9. Run the React frontend
 
-Open a second terminal at the repository root and load `.env`
-using Section 4.
+Open a second terminal at the repository root. Vite reads the
+mode switch and demo token from `backend/.env` by itself.
+Restart Vite after editing `backend/.env` or `frontend/.env`.
 
 Then run:
 
@@ -521,65 +623,210 @@ Frontend production build:
 npm --prefix frontend run build
 ```
 
-Frontend Playwright tests are available through the frontend
-`test:e2e` script; browser installation and backend prerequisites
-depend on the selected test. As of the November 9 M8 checkpoint,
-22 mocked Chromium browser tests passed and 2 legacy `@live` tests
-were skipped; do not treat the skipped tests as passed.
+Frontend API-client unit tests (Node test runner, no browser or
+backend needed):
+
+```bash
+npm --prefix frontend test
+```
+
+### Playwright browser tests
+
+Install the browser once:
+
+```bash
+cd frontend
+npx playwright install chromium
+```
+
+Run the regular suite from `frontend/`:
+
+```bash
+npx playwright test
+```
+
+No backend or database is needed. Every spec except the live spec
+mocks `/api/v1/**` in the browser. Playwright starts two Vite dev
+servers itself (see `frontend/playwright.config.js`):
+
+| Server | Mode | Runs |
+| --- | --- | --- |
+| `127.0.0.1:5173` | local-demo (Auth0 login gate skipped) | every spec except `auth.spec.js` |
+| `127.0.0.1:5174` | Auth0 gate on, placeholder Auth0 values | `auth.spec.js` only, against mocked Auth0 endpoints |
+
+These modes override `backend/.env`, so the suite behaves the same
+on every machine. Production builds never use them.
+
+Before running, stop any `npm run dev` you already have on port 5173
+or 5174. Playwright reuses a running server, and a server in a
+different auth mode makes specs land on the login page.
+
+Useful variations:
+
+```bash
+npx playwright test e2e/fa3-dashboard.spec.js   # one file
+npx playwright test --repeat-each=3             # check for flaky tests
+```
+
+Failed tests keep a trace and screenshot under
+`frontend/test-results/`; open a trace with
+`npx playwright show-trace <path>/trace.zip`.
+
+The two `@live` tests in `planning-workflow.live.spec.js` are skipped
+unless you opt in. They call the demonstration planning endpoint on a
+real local backend running in local-demo mode:
+
+```bash
+TIMEWISE_LIVE_API=1 npx playwright test e2e/planning-workflow.live.spec.js
+```
+
+Skipped tests are not passes; report them separately.
+
+As of December 8, 2026 on `develop` (`1c34dbe`): backend 1382 passed
+and 53 skipped, frontend unit tests 40 passed, and Playwright
+102 passed with the 2 `@live` tests skipped (104 tests in 17 files).
+Re-run and record your own results rather than relying on these.
+
+The overall QA approach (test levels, regression procedure and
+usability testing) is described in
+[`docs/testing/QA_APPROACH.md`](../testing/QA_APPROACH.md).
 
 ## 12. Current implementation boundaries
 
-The backend currently supports:
+The following summary reflects the reviewed Elaboration
+source as of December 7, 2026.
 
-- Persistent authenticated courses
-- Persistent academic tasks
-- Student availability and commitments
-- Deterministic study-plan generation and regeneration
-- Persisted study-plan retrieval
-- Student-scoped ownership checks
+For detailed source-to-model correspondence, see
+[Model-to-Code Traceability](../architecture/model-traceability.md).
 
-The older demonstration planning endpoint additionally provides
-priority explanations and allocation details, but does not
-persist its generated plan.
+### FA1 - Academic Intake
 
-The persistent planning response includes saved study blocks,
-scheduled minutes, original `priorities` and `allocations`, the
-`evaluated_at` timestamp, and `explanation_available` status.
-The snapshot is preserved when a plan is recovered via
-`GET /api/v1/planning/plans/{plan_id}` or
-`GET /api/v1/planning/plans/latest`. Older plans without snapshot
-metadata can report `explanation_available=false`.
+- Student-scoped course and assessment persistence.
+- Course deletion subject to confirmed-assessment and
+  planning-data restrictions.
+- Text-based syllabus PDF extraction and reviewable suggestions.
+- Explicit assessment confirmation and deterministic FA2
+  academic-task handoff.
 
-Since M8 PR #9, the React Study Plan page generates plans from
-*saved* academic inputs, retrieves the latest plan on load, and
-blocks generation while edits remain unsaved. The older stateless
-demo endpoint is restricted to explicit local-demo applications.
-S22 adds reusable application-scoped SQLAlchemy engine lifecycle management;
-S23 serializes competing same-student PostgreSQL plan-generation requests.
-S24 supplies backend OIDC access-token verification and database-backed
-external identity resolution without a production frontend login or automatic
-account provisioning.
-FA1 manual assessment persistence/confirmation and the FA2 task handoff are implemented; the S25 edit fix passed local regression/refresh checks. PDF upload/extraction remains incomplete.
-FA3 now reads saved courses, tasks and plans for its read-only workload dashboard;
-FA4 has an authenticated curated keyword recommendation/feedback workflow.
-Local S25 verification recorded browser regression and PostgreSQL migration/feedback retrieval; this does not establish complete independent end-to-end acceptance. Full adaptive FA2 recovery,
-completion/adherence history, ML/embeddings, production IdP and AWS deployment
-also remain outstanding. See
-`docs/architecture/ARCHITECTURAL_RELEASE_STATUS_2026-11-17.md` and
-`docs/testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md`.
+Scanned-document OCR and unsupported input formats are
+outside the verified implementation scope.
 
-PDF extraction, a working production frontend login/identity-provider rollout,
-and cloud deployment must not be represented as complete without separate
-verification. For backend identity contract and operator requirements, see
-`docs/architecture/S24.6-production-auth-integration.md`.
+### FA2 - Explainable Scheduling and Adaptive Recovery
+
+- Persistent academic tasks, availability and commitments.
+- Deterministic priority scoring and feasible allocation.
+- Persistent generation, regeneration and latest-plan retrieval.
+- Original explanation snapshots and historical revisions.
+- Confirmed study-session reporting.
+- Read-only recovery previews.
+- Explicit recovery acceptance and transactional persistence.
+
+The persistent planning API returns original priority and
+allocation evidence, including the evaluation timestamp,
+where a stored generation snapshot exists.
+
+Historical revision retrieval exposes the selected revision's
+original recorded evidence rather than recalculating it.
+
+A legacy revision without a generation snapshot can return
+explanation_available=false while retaining its archived
+study blocks.
+
+New session reports must satisfy:
+
+    session_end <= reported_at <= current_server_time
+
+Temporally invalid reports return HTTP 422 without inserting
+a report or applying academic progress. Exact retries retain
+their established idempotent semantics.
+
+Malformed recovery acceptance requests receive sanitized
+HTTP 422 responses with Cache-Control: no-store and without
+exposing submitted proposal tokens.
+
+Explicit recovery acceptance requires the configured
+backend proposal-signing key.
+
+Initial study-plan acceptance before persistence and manual
+study-block adjustment remain outstanding requirements.
+The implemented recovery workflow is student-initiated;
+autonomous recovery is not established by this implementation.
+
+### FA3 - Student Experience and Analytics
+
+The source includes workload views, study-time summaries,
+adherence metrics, activity heatmaps, study streaks, persisted
+reminder preferences and in-app reminder functionality.
+
+The activity heatmap's actual-minute field is derived from
+elapsed scheduled blocks, and streaks use scheduled study
+dates. These are not direct measurements of confirmed
+completed session effort.
+
+External notification delivery is not established.
+
+### FA4 - Personalization and Learning Resources
+
+The source includes authenticated recommendations and feedback,
+configurable keyword and hybrid semantic-ranking strategies,
+and a personalized effort-estimation backend.
+
+Keyword ranking is available without an embedding model.
+Hybrid ranking can fall back to keyword ranking when the
+embedding model cannot be loaded.
+
+The effort-estimation endpoint provides a read-only suggestion.
+A fully integrated student-facing estimation workflow has
+not been established in the reviewed frontend source.
+
+Reported completed effort remains bounded by the planned
+session duration and must not be interpreted as unrestricted
+actual elapsed study time.
+
+### Shared infrastructure
+
+The application uses SQLAlchemy repositories, PostgreSQL,
+Alembic migrations, student-scoped transaction coordination,
+OIDC/JWT verification and external identity mapping.
+
+Configured Auth0 browser login and explicit account
+registration are implemented.
+
+Local-demo mode and the stateless demonstration planning
+endpoint remain restricted to the intended development mode.
+
+A publicly deployed cloud environment, independent-user
+acceptance and complete cross-FA live verification are
+separate outstanding matters.
+
+### Verification evidence
+
+Historical Architectural Release and M9 results remain
+available in their dated engineering records.
+
+See:
+
+- [FA2 M9 completion](../architecture/FA2_M9_COMPLETION_2026-11-25.md)
+- [Historical test plan](../testing/ARCHITECTURAL_RELEASE_TEST_PLAN.md)
+- [API contracts](../architecture/API_CONTRACT_MATRIX.md)
+- [Historical explanation correction](../testing/TIM-311-historical-explanation-retrieval.md)
+- [Temporal reporting correction](../testing/TIM-312-temporal-report-validation.md)
+- [Recovery validation protection](../testing/TIM-313-recovery-validation-redaction.md)
+
+The three FA2 corrective implementations passed their
+recorded targeted validation.
+
+Consolidated integration verification and formal release
+closure remain outstanding.
 
 ## 13. Daily development workflow
 
 1. Start Docker and ensure PostgreSQL is running.
-2. Open a backend terminal and load `.env`.
-3. Start FastAPI.
-4. Open a frontend terminal and load `.env`.
-5. Start Vite.
+2. Open a backend terminal and start FastAPI with `--env-file .env`.
+3. Open a frontend terminal and start Vite.
+4. To switch between demo and Auth0 login, edit the mode switch
+   in `backend/.env` and restart both servers.
+5. Run `alembic upgrade head` when new migrations arrive.
 6. Verify the health and authenticated course endpoints.
 7. Work on the assigned feature branch.
 8. Run relevant tests before committing.
@@ -604,3 +851,49 @@ Use Ctrl+C to stop the local FastAPI and Vite servers.
 
 For architecture details, consult the root README and
 docs/architecture/.
+
+## M9.6 recovery workflow verification
+
+With the backend signing key configured:
+
+1. Open the Study Plan page and retrieve the saved plan.
+2. Select the current historical revision.
+3. Record required session progress explicitly for eligible
+   sessions that have already ended.
+4. Generate a recovery preview.
+5. Review protected sessions, new allocations and any shortfall.
+6. Explicitly confirm and accept an eligible proposal.
+7. Check refreshed remaining effort and revision history.
+8. Reload the browser and verify the saved result.
+
+Review-required results cannot be accepted.
+Cancelling confirmation does not persist recovery.
+
+Historical revision inspection is read-only and may display
+the original stored priority explanations and allocations.
+
+A new report submitted before the session ends, or with an
+invalid reporting timestamp, is rejected without persistence.
+
+Malformed recovery acceptance requests return sanitized
+HTTP 422 validation responses. This is distinct from stale
+or otherwise ineligible recovery proposals.
+
+If an acceptance response is uncertain, retry the exact proposal
+while the current interface retains it, or reload to inspect
+the authoritative saved result.
+
+Use the guarded, disposable FA2 PostgreSQL environment for
+automated integration tests. Never point those tests at
+valuable development or production data.
+
+The FA2 PostgreSQL switches are
+`TIMEWISE_FA2_RECOVERY_PG_TESTS` and
+`TIMEWISE_FA2_LOCK_PG_TESTS`.
+
+Their matching test database URL variables must point only
+to the verified isolated test database. Consult the guarded
+fixtures before enabling either suite.
+
+The November 25 completion evidence is documented in
+[FA2 completion record](../architecture/FA2_M9_COMPLETION_2026-11-25.md).

@@ -4,7 +4,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.api.v1.auth import get_current_student_id
@@ -13,11 +13,21 @@ from app.api.v1.course_schemas import (
     SaveCourseRequest,
 )
 from app.api.v1.persistent_planning import get_db_session
+from app.application.intake.assessment_service import CourseNotFound
+from app.application.intake.course_service import (
+    CourseHasPlanningData,
+    CourseService,
+)
 from app.domain.academic.course import Course
 from app.infrastructure.models.course import CourseRecord
-from app.infrastructure.models.student import StudentRecord
+from app.infrastructure.repositories.assessment_repository import (
+    SqlAlchemyAssessmentRepository,
+)
 from app.infrastructure.repositories.course_repository import (
     SqlAlchemyCourseRepository,
+)
+from app.infrastructure.student_transaction_lock import (
+    lock_student_for_update,
 )
 
 
@@ -57,7 +67,7 @@ def save_course(
     )
 
     with session.begin():
-        if session.get(StudentRecord, student_id) is None:
+        if not lock_student_for_update(session, student_id):
             raise HTTPException(
                 status_code=404,
                 detail="Student record not found.",
@@ -124,3 +134,44 @@ def get_course(
         )
 
     return _to_response(course)
+
+
+
+@router.delete(
+    "/{course_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_course(
+    course_id: UUID,
+    student_id: Annotated[UUID, Depends(get_current_student_id)],
+    session: Annotated[Session, Depends(get_db_session)],
+) -> None:
+    """Remove a course and its drafts if nothing is planned yet."""
+
+    with session.begin():
+        if not lock_student_for_update(session, student_id):
+            raise HTTPException(
+                status_code=404,
+                detail="Student record not found.",
+            )
+
+        service = CourseService(
+            SqlAlchemyCourseRepository(session),
+            SqlAlchemyAssessmentRepository(session),
+        )
+
+        try:
+            service.remove_course(student_id, course_id)
+        except CourseNotFound as exc:
+            raise HTTPException(
+                status_code=404,
+                detail="Course not found.",
+            ) from exc
+        except CourseHasPlanningData as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Courses with confirmed assessments or "
+                    "planned tasks cannot be removed."
+                ),
+            ) from exc

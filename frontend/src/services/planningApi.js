@@ -6,13 +6,25 @@
  * The Vite development server proxies these to FastAPI.
  */
 
+import { getAccessToken } from "./authClient.js";
+
 const API_ROOT = "/api/v1";
+
+function withAuth(options) {
+  const token = getAccessToken();
+  if (!token) return options;
+  const headers = new Headers(options.headers || {});
+  if (!headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  return { ...options, headers };
+}
 
 async function requestJson(path, options = {}) {
   let response;
 
   try {
-    response = await fetch(`${API_ROOT}${path}`, options);
+    response = await fetch(`${API_ROOT}${path}`, withAuth(options));
   } catch {
     throw new Error(
       "Cannot reach the TimeWise API. Check that FastAPI is running.",
@@ -81,6 +93,40 @@ export function saveCourse(courseId, course) {
   return putJson(`/courses/${encodeURIComponent(courseId)}`, course);
 }
 
+export function extractSyllabus(file) {
+  return requestJson("/syllabus/extract", {
+    method: "POST",
+    headers: { "Content-Type": "application/pdf" },
+    body: file,
+  });
+}
+
+export async function deleteCourse(courseId) {
+  let response;
+
+  try {
+    response = await fetch(
+      `${API_ROOT}/courses/${encodeURIComponent(courseId)}`,
+      withAuth({ method: "DELETE" }),
+    );
+  } catch {
+    throw new Error(
+      "Cannot reach the TimeWise API. Check that FastAPI is running.",
+    );
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    const detail =
+      typeof data?.detail === "string"
+        ? data.detail
+        : `HTTP ${response.status}`;
+
+    const error = new Error(`Could not remove course: ${detail}`);
+    error.status = response.status;
+    throw error;
+  }
+}
 // Persistent academic tasks
 
 export function listAcademicTasks() {
@@ -139,6 +185,76 @@ export function getLatestPersistentStudyPlan() {
   return requestJson("/planning/plans/latest");
 }
 
+// FA2 historical study-plan revision discovery.
+// Requests use the existing same-origin API/proxy and authentication setup.
+export function listStudyPlanRevisions(planId) {
+  return requestJson(
+    `/planning/plans/${encodeURIComponent(planId)}/revisions`,
+  );
+}
+
+export function getHistoricalStudyPlanRevision(revisionId) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}`,
+  );
+}
+
+// FA2 historical study-session progress reporting.
+// Student identity is supplied by authentication, not by the client.
+export function listStudySessionReports(revisionId) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/reports`,
+  );
+}
+
+export function getStudySessionReport(revisionId, blockId) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/blocks/${encodeURIComponent(blockId)}/report`,
+  );
+}
+
+export function submitStudySessionReport(revisionId, blockId, report) {
+  return putJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/blocks/${encodeURIComponent(blockId)}/report`,
+    report,
+  );
+}
+
+// FA2 read-only recovery proposal calculation.
+// POST requests a calculation; this endpoint does not save a plan.
+export function previewHistoricalStudyPlanRecovery(revisionId, settings) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/recovery/preview`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(settings),
+    },
+  );
+}
+
+// Explicit FA2 recovery acceptance.
+export function acceptHistoricalStudyPlanRecovery(
+  revisionId,
+  proposalToken,
+) {
+  return requestJson(
+    `/planning/revisions/${encodeURIComponent(revisionId)}/recovery/accept`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        proposal_token: proposalToken,
+        confirmed: true,
+      }),
+    },
+  );
+}
+
 // FA1 assessments
 
 export function listAssessments(courseId) {
@@ -162,7 +278,7 @@ export function confirmAssessment(courseId, assessmentId) {
 export async function deleteAssessment(courseId, assessmentId) {
   const response = await fetch(
     `/api/v1/courses/${encodeURIComponent(courseId)}/assessments/${encodeURIComponent(assessmentId)}`,
-    { method: "DELETE" },
+    withAuth({ method: "DELETE" }),
   );
 
   if (!response.ok) {
