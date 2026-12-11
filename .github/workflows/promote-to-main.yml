@@ -1,0 +1,39 @@
+name: Promote develop to main
+
+# When code lands on develop, open (or reuse) a develop -> main PR and turn on
+# auto-merge. Branch rules on main require the CI checks ("Backend tests" and
+# "Frontend build and unit tests"), so the PR only merges once the CI run for
+# this develop commit goes green. If CI fails, the PR stays open and nothing
+# reaches main.
+
+on:
+  push:
+    branches: [develop]
+
+concurrency:
+  group: promote-to-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  promote:
+    name: Open PR and enable auto-merge
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or reuse the develop -> main PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          existing=$(gh pr list --base main --head develop --state open --json number --jq '.[0].number')
+          if [ -z "$existing" ]; then
+            gh pr create --base main --head develop \
+              --title "Promote develop to main" \
+              --body "Automated promotion. Merges when all required CI checks pass."
+            existing=$(gh pr list --base main --head develop --state open --json number --jq '.[0].number')
+          fi
+          # Merge commit (not squash) keeps develop and main histories aligned.
+          gh pr merge "$existing" --auto --merge
