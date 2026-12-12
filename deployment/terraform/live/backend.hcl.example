@@ -1,0 +1,7 @@
+# Copy to backend.hcl (gitignored) for local runs. CI passes the same values on the command line.
+bucket       = "timewise-tfstate-837124479647"
+key          = "live/terraform.tfstate"
+region       = "us-east-2"
+encrypt      = true
+use_lockfile = true
+profile      = "timewise" # your local AWS CLI profile
