@@ -48,8 +48,8 @@ Feature branch → PR into `develop` (CI) → auto-promoted PR `develop` → `ma
 Only `main` deploys. Both halves deploy the same commit, and only after the
 **CI** workflow passes on that push:
 
-- **Backend:** Render deploys every push to `main`. Those commits only arrive
-  through the develop → main PR, so CI has already passed on them.
+- **Backend:** the Deploy workflow starts a Render deploy through the service's
+  deploy hook, right after CI passes on `main`.
 - **Frontend:** `.github/workflows/deploy.yml` starts when CI completes on `main`,
   runs `terraform apply` for `terraform/live`, builds the frontend, uploads it,
   then checks that the page and `/api/v1/health` answer. Any failure turns the
@@ -86,12 +86,18 @@ client ID and audience end up in the browser bundle anyway).
 3. **AWS bootstrap:** the state bucket, both budgets and the deploy role
    `timewise-github-deploy` already exist (created Dec 11, 2026). `terraform/bootstrap`
    describes them and adopts them with import blocks the first time someone runs it.
-4. **GitHub repository variables** (Settings → Secrets and variables → Actions → Variables):
+4. **GitHub repository secrets** (Settings → Secrets and variables → Actions → Secrets):
+   - `PROMOTE_TOKEN`: a fine-grained personal access token for this repository
+     only, with Contents, Pull requests and Workflows set to read and write. The
+     promote workflow uses it, because GitHub doesn't start CI or Deploy from
+     merges made with the built-in token.
+   - `RENDER_DEPLOY_HOOK_URL`: Render → timewise-api → Settings → Deploy Hook.
+5. **GitHub repository variables** (Settings → Secrets and variables → Actions → Variables):
    `AWS_DEPLOY_ROLE_ARN`, `AWS_STATE_BUCKET`, `RENDER_API_HOST`,
    `VITE_AUTH0_DOMAIN`, `VITE_AUTH0_CLIENT_ID`, `VITE_AUTH0_AUDIENCE`.
-5. **First deploy:** Actions → Deploy → Run workflow on `main`. The job summary
+6. **First deploy:** Actions → Deploy → Run workflow on `main`. The job summary
    shows the site URL.
-6. **Auth0** (SPA application settings), with `<site>` = that URL:
+7. **Auth0** (SPA application settings), with `<site>` = that URL:
    - Allowed Callback URLs: `<site>/auth/callback`
    - Allowed Logout URLs: `<site>`
    - Allowed Web Origins: `<site>`
