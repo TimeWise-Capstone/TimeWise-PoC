@@ -5,6 +5,12 @@ name: Promote develop to main
 # "Frontend build and unit tests"), so the PR only merges once the CI run for
 # this develop commit goes green. If CI fails, the PR stays open and nothing
 # reaches main.
+#
+# It runs with PROMOTE_TOKEN (a fine-grained personal access token), not the
+# built-in GITHUB_TOKEN. GitHub doesn't start other workflows from PRs or merges
+# made with GITHUB_TOKEN, so with it CI never ran on main and Deploy never
+# started. Token permissions, on this repository only: Contents, Pull requests
+# and Workflows, all read and write.
 
 on:
   push:
@@ -23,9 +29,18 @@ jobs:
     name: Open PR and enable auto-merge
     runs-on: ubuntu-latest
     steps:
+      - name: Check the promote token
+        env:
+          PROMOTE_TOKEN: ${{ secrets.PROMOTE_TOKEN }}
+        run: |
+          if [ -z "$PROMOTE_TOKEN" ]; then
+            echo "::error title=PROMOTE_TOKEN missing::Add the PROMOTE_TOKEN secret under Settings > Secrets and variables > Actions > Secrets. Without it nothing deploys after promotion."
+            exit 1
+          fi
+
       - name: Open or reuse the develop -> main PR
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PROMOTE_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
           existing=$(gh pr list --base main --head develop --state open --json number --jq '.[0].number')

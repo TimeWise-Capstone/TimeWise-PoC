@@ -13,8 +13,8 @@ services:
     region: ohio          # closest Render region to Neon aws-us-east-2
     branch: main
     rootDir: backend      # the live service runs "cd backend && ..." instead
-    # Deploys every push to main. main only takes commits through the
-    # develop -> main PR, so CI has already passed on them.
+    # The live service isn't linked to GitHub, so pushes don't deploy it.
+    # The Deploy workflow calls its deploy hook after CI passes on main.
     autoDeployTrigger: commit
     # The embedding model is downloaded at build time so a cold start
     # doesn't have to fetch it.
