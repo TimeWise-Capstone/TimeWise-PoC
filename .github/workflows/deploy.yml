@@ -3,8 +3,9 @@
 # (GitHub only reads workflows from .github/workflows, so this file stays here.)
 #
 # Runs after the "CI" workflow passes on a push to main, which is what the
-# develop -> main auto-promotion produces. Render deploys the backend from the
-# same commit on its own (deployment/render.yaml, autoDeployTrigger: checksPass).
+# develop -> main auto-promotion produces. It also tells Render to deploy the
+# backend from main through the service's deploy hook, so both halves go out
+# only after CI passes.
 #
 # Fails loudly: a missing setting, a Terraform error, a build error or a site
 # that doesn't answer all turn the run red, and GitHub emails whoever's push
@@ -18,6 +19,9 @@
 #   VITE_AUTH0_DOMAIN     the Auth0 tenant domain
 #   VITE_AUTH0_CLIENT_ID  the Auth0 SPA application's client ID
 #   VITE_AUTH0_AUDIENCE   the Auth0 API identifier
+#
+# Repository secret (Settings > Secrets and variables > Actions > Secrets):
+#   RENDER_DEPLOY_HOOK_URL  Render > timewise-api > Settings > Deploy Hook
 
 name: Deploy
 
@@ -62,18 +66,33 @@ jobs:
           VITE_AUTH0_DOMAIN: ${{ vars.VITE_AUTH0_DOMAIN }}
           VITE_AUTH0_CLIENT_ID: ${{ vars.VITE_AUTH0_CLIENT_ID }}
           VITE_AUTH0_AUDIENCE: ${{ vars.VITE_AUTH0_AUDIENCE }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
           missing=""
           for name in AWS_DEPLOY_ROLE_ARN AWS_STATE_BUCKET RENDER_API_HOST \
-                      VITE_AUTH0_DOMAIN VITE_AUTH0_CLIENT_ID VITE_AUTH0_AUDIENCE; do
+                      VITE_AUTH0_DOMAIN VITE_AUTH0_CLIENT_ID VITE_AUTH0_AUDIENCE \
+                      RENDER_DEPLOY_HOOK_URL; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           if [ -n "$missing" ]; then
-            echo "::error title=Deploy settings missing::Add these repository variables:$missing"
-            echo "### Deploy stopped: repository variables missing" >> "$GITHUB_STEP_SUMMARY"
-            echo "Add under Settings > Secrets and variables > Actions > Variables:$missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Deploy settings missing::Add these repository variables or secrets:$missing"
+            echo "### Deploy stopped: settings missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "Add under Settings > Secrets and variables > Actions:$missing" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+
+      - name: Deploy the backend on Render
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          # Starts a Render deploy of the latest commit on main, which is this one.
+          # Render keeps the old version serving until the new one is healthy,
+          # and emails the team if the build fails.
+          if ! curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL" -o /dev/null; then
+            echo "::error title=Render deploy not started::The Render deploy hook was refused. Check the RENDER_DEPLOY_HOOK_URL secret."
+            exit 1
+          fi
+          echo "Render deploy started."
 
       - name: Check out the commit CI tested
         uses: actions/checkout@v4
